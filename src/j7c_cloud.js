@@ -4,7 +4,7 @@
 // 바꾸면 3초 뒤 올리고, 앱을 열 때·돌아올 때·켜 둔 동안 1분마다 확인한다. 나중에 저장한 쪽이 이긴다.
 const GIST_FILE = 'chart-settings.json', GIST_DESC = 'realtime-crypto-chart 설정 (자동 연동)';
 const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=' + encodeURIComponent('실시간 차트 설정 연동');
-const SYNC_SKIP = ['sym', 'interval', 'tab', 'searchMk', 'paneH', 'layout']; // 기기마다 따로 두는 것 (보는 종목·시간 단위·창 높이 등)
+const SYNC_SKIP = ['sym', 'interval', 'tab', 'searchMk', 'paneH', 'layout', 'tvSym']; // 기기마다 따로 두는 것 (보는 종목·시간 단위·창 높이 등)
 const GH_API = store.get('bc:ghapi', null) || 'https://api.github.com'; // 테스트할 때만 바꾼다
 const CL = Object.assign({ token: null, gist: null, login: null, rev: null, sig: null, etag: null, skip: null, pending: false }, EMBED ? {} : store.get('bc:sync', {}) || {}); // 멀티 차트의 다른 칸은 연동하지 않는다
 let DEVICE = store.get('bc:device', null);

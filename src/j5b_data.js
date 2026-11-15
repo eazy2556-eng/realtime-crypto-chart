@@ -253,10 +253,12 @@ function renderMeta() {
   $('#bcT').textContent = `합계(${S.quote})`;
   chart.applyOptions({ watermark: { text: wmText() } });
   $$('#watchList .w-item').forEach(li => li.classList.toggle('active', li.dataset.s === cur.sid));
+  if (TVM.sym) tvMeta(); // 차트 자리에 도미넌스를 띄운 동안은 위쪽 표시도 도미넌스로
 }
 async function load(sid, ivId) {
   rpExit(true);
   if (!sidInfo(sid)) sid = 'binance:spot:BTCUSDT';
+  if (TVM.sym && cur && sid !== cur.sid) exitTv(); // 다른 종목을 고르면 원래 차트로
   const symChanged = !cur || sid !== cur.sid || S.infoFor !== sid, venueChanged = !cur || cur.vk !== sidInfo(sid).vk;
   if (!cur || sid !== cur.sid) cur = makeCur(sid);
   setVenueIntervals(cur.V);
@@ -268,6 +270,7 @@ async function load(sid, ivId) {
   }
   const token = ++S.token;
   prefs.sym = sid; prefs.interval = sp.id; spec = sp; savePrefs();
+  domRefresh();
   mcMoved(sid, sp.id);
   Object.assign(S, { loading: true, raw: [], bars: [], tIndex: new Map(), noMore: false, older: false, renderedN: 0, indRenderedN: 0, futBase: null });
   hoverIdx = null;
@@ -392,7 +395,8 @@ $('#watchList').addEventListener('click', e => {
   const del = e.target.closest('[data-del]');
   if (del) { prefs.watch = prefs.watch.filter(x => x !== del.dataset.del); savePrefs(); renderWatch(); resubscribe(); return; }
   const row = e.target.closest('[data-open]');
-  if (row && row.dataset.open !== cur.sid) load(row.dataset.open, prefs.interval);
+  if (!row) return;
+  if (row.dataset.open !== cur.sid) load(row.dataset.open, prefs.interval); else exitTv(); // 같은 종목이면 도미넌스만 닫는다
 });
 
 // ───────── 체결 · 호가 ─────────

@@ -55,7 +55,8 @@ function binanceVenue(mk) {
       if (spot) d = await getJSON(url('/ticker/24hr', natives ? { type: 'MINI', symbols: JSON.stringify(natives) } : { type: 'MINI' }));
       else {
         const [all, info] = await Promise.all([getJSON(url('/ticker/24hr')), natives ? null : allInfo()]);
-        const perp = info && new Set(info.symbols.filter(s => s.contractType === 'PERPETUAL' && s.status === 'TRADING').map(s => s.symbol));
+        // TRADIFI_PERPETUAL: 나스닥·S&P ETF(QQQ·SPY)·금 같은 주식·원자재 무기한 (체결·캔들·호가가 코인과 같은 주소로 옴)
+        const perp = info && new Set(info.symbols.filter(s => (s.contractType === 'PERPETUAL' || s.contractType === 'TRADIFI_PERPETUAL') && s.status === 'TRADING').map(s => s.symbol));
         d = all.filter(x => natives ? natives.includes(x.symbol) : perp.has(x.symbol));
       }
       return d.map(x => ({ native: x.symbol, c: +x.lastPrice, o: +x.openPrice, qv: +x.quoteVolume }));

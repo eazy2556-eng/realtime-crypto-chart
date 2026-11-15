@@ -540,6 +540,38 @@ async function showVenueList() {
   try { await loadTickers(vk); } catch (e) { if (vk === searchVk && !TK[vk]) $('#searchList').innerHTML = `<li class="empty">${VENUES[vk].label} 목록을 불러오지 못했어요. 인터넷 연결을 확인하세요.</li>`; return; }
   if (vk === searchVk) { const keep = searchSel; renderSearch(); if (keep) moveSel(keep); }
 }
+// 나스닥·S&P: 이름으로 찾으면 지금 고른 거래소 탭과 상관없이 맨 위에 보여 준다 (모두 USDT 무기한)
+// 비트겟·OKX는 지수 가격 그대로, 바이낸스는 지수를 따라가는 ETF(QQQ·SPY) 가격이고 거래가 가장 많다. SPX는 같은 이름의 코인이 있어 첫 결과 아래에
+const IDX_ALIAS = [
+  { name: '나스닥 100', coin: 'N', hit: q => /나스|NASD|NDX|NAS100|US100|USTEC/.test(q) || q === 'QQQ' ? 'top' : null,
+    list: [['bitget:perp:NDX100USDT', '지수'], ['binance:perp:QQQUSDT', 'ETF QQQ'], ['okx:perp:US100-USDT-SWAP', '지수']] },
+  { name: 'S&P 500', coin: 'S', hit: q => /S&P|SNP|SP500|US500|에스앤|에스엔/.test(q) || q === 'SPY' ? 'top' : q === 'SPX' ? 'near' : null,
+    list: [['bitget:perp:SP500USDT', '지수'], ['binance:perp:SPYUSDT', 'ETF SPY'], ['okx:perp:US500-USDT-SWAP', '지수']] },
+];
+const idxLoading = new Set();
+function idxItems(q) {
+  const out = [];
+  for (const a of IDX_ALIAS) {
+    const at = q && a.hit(q);
+    if (!at) continue;
+    for (const [sid, kind] of a.list) {
+      const vk = sid.slice(0, sid.indexOf(':', sid.indexOf(':') + 1));
+      if (!TK[vk] && !idxLoading.has(vk)) { // 다른 거래소 가격은 처음 한 번 받아 와서 다시 그린다
+        idxLoading.add(vk);
+        loadTickers(vk).then(() => { if (!$('#search').hidden) renderSearch(); }, () => {}).finally(() => idxLoading.delete(vk));
+      }
+      out.push({ sid, at, idx: a, kind, vk, t: TK[vk] && TK[vk].find(x => x.sid === sid) });
+    }
+  }
+  return out;
+}
+function idxRow(x, i, sel, inWatch) {
+  const V = VENUES[x.vk], t = x.t, native = x.sid.slice(x.vk.length + 1);
+  return `<li role="option" id="so${i}" class="s-row${sel ? ' sel' : ''}" data-s="${esc(x.sid)}" aria-selected="${sel}">
+    <span class="coin" style="--h:${hue(x.idx.name)}">${x.idx.coin}</span>
+    <span class="s-name"><span><b>${esc(x.idx.name)}</b><small> ${esc(x.kind)}</small></span><span class="s-sub">${V.label} · ${esc(V.disp(native))}${searchMode === 'add' && inWatch.has(x.sid) ? ' · 관심 종목에 있음' : ''}${t ? ' · 거래대금 $' + fvol(t.usd) : ''}</span></span>
+    <span class="s-last num">${t ? fmt(t.last, autoPrec(t.last)) : ''}</span><span class="s-chg num ${t ? (t.pct >= 0 ? 'up' : 'down') : ''}">${t ? fpct(t.pct) : ''}</span></li>`;
+}
 function renderSearch() {
   const list = TK[searchVk];
   if (!list) return;
@@ -553,15 +585,17 @@ function renderSearch() {
   }
   scored.sort((a, b) => a[0] - b[0] || b[1].usd - a[1].usd);
   searchItems = scored.slice(0, 80).map(x => x[1]); searchSel = 0;
-  // 도미넌스 (거래소 종목이 아님): 'top'은 맨 위, 'near'는 첫 결과 바로 아래 (BTC를 치고 Enter하면 그대로 BTC 종목이 열리게)
-  const doms = domHits(q), domTop = doms.filter(x => x.at === 'top').map(x => x.sym);
-  if (searchMode === 'open') {
-    searchItems.splice(Math.min(1, searchItems.length), 0, ...doms.filter(x => x.at === 'near').map(x => ({ sid: 'tv:' + x.sym, dom: x.sym })));
-    searchItems.unshift(...domTop.map(sym => ({ sid: 'tv:' + sym, dom: sym })));
-  }
+  // 거래소 목록 밖에서 더 찾는 줄: 나스닥·S&P(다른 거래소 종목도)와 도미넌스(TradingView, 차트 보기에서만)
+  // 'top'은 맨 위, 'near'는 첫 결과 바로 아래 (BTC를 치고 Enter하면 그대로 BTC 종목이 열리게)
+  const dh = domHits(q), doms = searchMode === 'open' ? dh : [], domTop = searchMode === 'open' ? [] : dh.filter(x => x.at === 'top').map(x => x.sym);
+  const extra = idxItems(q).concat(doms.map(x => ({ sid: 'tv:' + x.sym, at: x.at, dom: x.sym })));
+  const exSids = new Set(extra.map(x => x.sid));
+  searchItems = searchItems.filter(t => !exSids.has(t.sid));
+  searchItems.splice(Math.min(1, searchItems.length), 0, ...extra.filter(x => x.at === 'near'));
+  searchItems.unshift(...extra.filter(x => x.at === 'top'));
   const inWatch = new Set(prefs.watch), V = VENUES[searchVk];
-  const domNote = domTop.length && searchMode !== 'open' ? `<li class="empty">도미넌스(${domTop.join('·')})는 거래소 종목이 아니라서 관심 종목이나 비교에는 넣을 수 없어요. 종목 검색에서 고르면 창으로 열려요.</li>` : '';
-  $('#searchList').innerHTML = domNote + searchItems.map((t, i) => t.dom ? domRow(t.dom, i, i === 0) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
+  const domNote = domTop.length ? `<li class="empty">도미넌스(${domTop.join('·')})는 거래소 종목이 아니라서 관심 종목이나 비교에는 넣을 수 없어요. 종목 검색에서 고르면 차트 자리에 TradingView 차트로 보여요.</li>` : '';
+  $('#searchList').innerHTML = domNote + searchItems.map((t, i) => t.dom ? domRow(t.dom, i, i === 0) : t.idx ? idxRow(t, i, i === 0, inWatch) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
     <span class="coin" style="--h:${hue(t.base)}">${esc(t.base.slice(0, 1))}</span>
     <span class="s-name"><span><b>${esc(t.base)}</b><small>/${esc(t.quote)}${V.mk === 'perp' ? ' 무기한' : ''}</small></span><span class="s-sub">${V.label}${searchMode === 'add' && inWatch.has(t.sid) ? ' · 관심 종목에 있음' : ''} · 거래대금 $${fvol(t.usd)}</span></span>
     <span class="s-last num">${fmt(t.last, autoPrec(t.last))}</span><span class="s-chg num ${t.pct >= 0 ? 'up' : 'down'}">${fpct(t.pct)}</span></li>`).join('')
@@ -601,7 +635,7 @@ function choose(sid) {
   const mode = searchMode;
   closeSearch();
   const ds = domOfSid(sid);
-  if (ds) { openDom(ds); return; }
+  if (ds) { enterTv(ds); return; }
   const s = sidInfo(sid);
   if (!s) return;
   if (mode === 'cmp') return addCompare(sid);
@@ -615,6 +649,7 @@ function choose(sid) {
     fetchPrec([sid]).then(() => { const r = watchRows.get(sid); if (r && watchCache[sid]) updateWatchRow(sid, r, false); });
     toast(`${name} · 관심 종목에 추가했어요.`);
   } else if (sid !== cur.sid) load(sid, prefs.interval);
+  else exitTv(); // 같은 종목을 다시 고르면 도미넌스만 닫는다
 }
 $('#vtabs').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -642,7 +677,7 @@ $$('.modal').forEach(m => m.addEventListener('pointerdown', e => { if (e.target 
 $('#toRT').addEventListener('click', () => chart.timeScale().scrollToRealTime());
 $('#retryBtn').addEventListener('click', () => load(prefs.sym, prefs.interval));
 document.addEventListener('keydown', e => {
-  const open = ['setDlg', 'syncDlg', 'chartDlg', 'alertDlg', 'indDlg', 'search', 'domDlg'].find(id => !$('#' + id).hidden);
+  const open = ['setDlg', 'syncDlg', 'chartDlg', 'alertDlg', 'indDlg', 'search'].find(id => !$('#' + id).hidden);
   if (open) { if (e.key === 'Escape') { e.preventDefault(); closeModal(open); } return; }
   const t = e.target, typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
   if (typing) return;
@@ -681,3 +716,4 @@ setTab(prefs.tab);
 if (!EMBED) { renderWatch(); fetchWatchInit(); }
 rebuildIndicators();
 load(prefs.sym, prefs.interval);
+if (prefs.tvSym && DOMS[prefs.tvSym]) enterTv(prefs.tvSym); // 지난번에 도미넌스를 보던 중이면 그대로
