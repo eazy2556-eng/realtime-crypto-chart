@@ -251,6 +251,8 @@ html.embed,html.embed body{height:100%!important;overflow:hidden!important}
 .band-tag{font-size:11px;font-weight:600;padding:0 5px;border-radius:3px;background:var(--raise);line-height:16px}
 .band-legend{position:absolute;left:10px;z-index:3;pointer-events:none;display:flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
 .band-legend b{font-weight:500;font-variant-numeric:tabular-nums}
+/* 마지막 봉 오른쪽 빈 곳의 십자선 시간 (라이브러리 시간축 글자와 같은 크기: 높이 23px, 가운데 맞춤) */
+.fut-lbl{position:absolute;z-index:4;height:23px;line-height:23px;padding:0 9px;transform:translateX(-50%);white-space:nowrap;pointer-events:none;font-size:11px;font-family:"IBM Plex Sans KR",-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
 /* 도미넌스 (TradingView 위젯) — 차트 자리에 겹쳐 띄움. 이 앱의 작도·차트 유형·지표·비교는 쓸 수 없어서 흐리게 */
 .chart-area{position:relative}
 .tv-pane{position:absolute;inset:0;z-index:20;background:var(--bg)}

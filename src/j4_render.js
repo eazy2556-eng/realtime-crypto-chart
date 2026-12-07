@@ -526,7 +526,8 @@ function xhFlush() {
   XH.raf = 0;
   const { c, p } = XH;
   if (!c || !p || hoverChart !== c) return;
-  if (p.time === undefined || !p.point) { clearCross(); return; }
+  if (p.time === undefined || !p.point) { clearCross(); futLabel(p.point ? p.logical : null); return; }
+  futLabel(null);
   const i = S.tIndex.get(p.time);
   if (i === undefined) return;
   hoverIdx = i;
@@ -546,7 +547,27 @@ function setCross(o, i, time) {
   }
   try { if (!s || !isN(v)) o.clearCrosshairPosition(); else o.setCrosshairPosition(v, time, s); } catch {}
 }
+// 마지막 봉 오른쪽 빈 곳(앞으로 봉이 생길 자리)에 십자선을 두면 라이브러리가 시간을 몰라 시간축 글자를 그리지 않는다.
+// 그 칸의 봉 시각을 미래 칸 계산(timeAt)으로 구해, 시간축이 보이는 맨 아래 차트에 라이브러리 글자와 같은 모양으로 띄운다
+let futEl = null;
+function futLabel(lg) {
+  const n = S.bars.length, i = lg == null ? NaN : Math.round(lg);
+  const c = charts.find(o => o.timeScale().options().visible) || chart;
+  const x = i > n - 1 && !S.loading ? c.timeScale().logicalToCoordinate(i) : null;
+  if (x == null || !isFinite(x)) { if (futEl) futEl.hidden = true; return; }
+  if (!futEl) { futEl = document.createElement('div'); futEl.className = 'fut-lbl'; futEl.setAttribute('aria-hidden', 'true'); $('.chart-area').append(futEl); }
+  const area = $('.chart-area'), ar = area.getBoundingClientRect(), er = c.chartElement().getBoundingClientRect();
+  const m = /^#?([0-9a-f]{6})$/i.exec(C.crossLabel || ''), v = m ? parseInt(m[1], 16) : 0;
+  futEl.textContent = crossTime(timeAt(i));
+  futEl.style.background = C.crossLabel;
+  futEl.style.color = 0.199 * (v >> 16) + 0.687 * ((v >> 8) & 255) + 0.114 * (v & 255) > 160 ? '#000' : '#fff'; // 라이브러리와 같은 대비 계산
+  futEl.hidden = false;
+  const w = futEl.offsetWidth, left = Math.max(w / 2, Math.min(paneW(c) - w / 2, x)); // 가격 축 쪽으로 넘치지 않게
+  futEl.style.left = (er.left - ar.left + area.scrollLeft + left) + 'px';
+  futEl.style.top = (er.bottom - c.timeScale().height() - ar.top + area.scrollTop) + 'px';
+}
 function clearCross() {
+  futLabel(null);
   mcCrossOut(null);
   hoverIdx = null;
   for (const o of charts) if (o !== hoverChart && typeof o.clearCrosshairPosition === 'function') { try { o.clearCrosshairPosition(); } catch {} }

@@ -88,18 +88,38 @@ $('.chart-area').addEventListener('pointerdown', e => {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     return;
   }
-  // 직접 늘인 차트는 마우스로 위아래로 끌면 가격 범위도 따라 옮긴다 (좌우는 차트가 알아서)
-  if (e.pointerType !== 'mouse' || S.tool !== 'cursor' || !PZR.has(t.c)) return;
-  const r0 = PZR.get(t.c), s = pzSeriesOf(t.c), p0 = s.coordinateToPrice(t.y), top = t.el.getBoundingClientRect().top;
-  if (p0 == null) return;
+  // 차트 안을 마우스로 끌면 위아래로도 자유롭게 옮긴다 (좌우는 차트가 알아서). 자동 맞춤 중이면 위아래로 12px 넘게,
+  // 옆보다 위아래로 더 크게 끌 때 그 자리 범위를 직접 정한 범위로 바꿔 옮긴다 ("자동 맞춤" 버튼·가격 축 더블클릭으로 되돌림).
+  // 끈 거리(픽셀)만큼 옮긴다. 예전처럼 커서 아래 가격을 매번 다시 읽으면 옮긴 범위가 되먹임돼 절반만 움직이거나 떨렸다.
+  // 휴대폰은 위아래로 쓸면 페이지가 스크롤되게 그대로 둔다
+  if (e.pointerType === 'touch' || S.tool !== 'cursor' || e.shiftKey || t.y > t.H) return; // 아래 시간축 위에서는 하지 않는다
+  // 위아래로 옮기기 시작하면 그 끌기의 좌우 이동도 여기서 맡는다. 가격 범위를 다시 계산하게 하는 갱신(시간축 제자리 두기)이
+  // 라이브러리가 하던 끌기를 끊어서, 라이브러리 끌기는 잠시 끄고 좌우·위아래를 한곳에서 같이 옮긴다 (도형 끌기와 같은 방식)
+  const c = t.c, ts = c.timeScale(), x0 = e.clientX, y0 = e.clientY, manual = PZR.has(c);
+  let base = null, xOn = 0, posOn = 0, pxPerBar = 0;
   const move = ev => {
     if (DW.drag) return; // 도형을 옮기는 중
-    const p = s.coordinateToPrice(ev.clientY - top);
-    if (p == null) return;
-    const d = pzIn(t.c, p0) - pzIn(t.c, p);
-    PZR.set(t.c, { min: pzOut(t.c, pzIn(t.c, r0.min) + d), max: pzOut(t.c, pzIn(t.c, r0.max) + d) }); // 끄는 동안 차트가 알아서 범위를 다시 계산한다
+    if (!(ev.buttons & 1)) return up(); // 창 밖에서 버튼을 뗀 경우
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (!base) {
+      if (manual ? Math.abs(dy) < 2 : Math.abs(dy) < 12 || Math.abs(dy) < Math.abs(dx) / 2) return;
+      base = PZR.get(c) || pzBase(c); // 누른 곳부터 끈 거리 전부를 옮겨, 잡은 자리가 커서를 따라오게
+      pxPerBar = ts.options().barSpacing; // 지금 봉 간격 (확대·축소하면 바뀐다)
+      if (!base || !(pxPerBar > 0)) { base = null; return up(); }
+      xOn = dx; posOn = ts.scrollPosition();
+      c.applyOptions({ handleScroll: Object.assign({}, baseOptions().handleScroll, { pressedMouseMove: false }) });
+    }
+    const ps = c.priceScale('right').options(), mg = ps.scaleMargins || { top: .1, bottom: .1 }, span = pzHeight(c) * (1 - mg.top - mg.bottom);
+    if (!(span > 0)) return;
+    const lo = pzIn(c, base.min), hi = pzIn(c, base.max), d = dy * (hi - lo) / span * (ps.invertScale ? -1 : 1);
+    PZR.set(c, { min: pzOut(c, lo + d), max: pzOut(c, hi + d) }); // 아래로 끌면 위쪽 가격이 보인다
+    if (c === chart) syncPzPill();
+    ts.scrollToPosition(posOn - (dx - xOn) / pxPerBar, false); // 오른쪽으로 끌면 예전 봉이 보인다. 이 갱신으로 가격 범위도 다시 계산된다
   };
-  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    if (base) c.applyOptions({ handleScroll: baseOptions().handleScroll });
+  };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }, true);
 $('.chart-area').addEventListener('wheel', e => { // 가격 축 위에서 휠: 늘이기·줄이기
