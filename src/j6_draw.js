@@ -542,7 +542,7 @@ function brushStart(e) {
   const move = ev => add(ev.clientX - r.left, ev.clientY - r.top);
   const up = () => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
-    chart.applyOptions({ handleScroll: baseOptions().handleScroll, handleScale: baseOptions().handleScale });
+    chart.applyOptions({ handleScroll: hsOf(chart), handleScale: baseOptions().handleScale });
     DW.draft = null;
     if (d.pts.length >= 2) {
       const keep = simplifyPts(xy, 0.8);
@@ -587,7 +587,7 @@ $('#mainChart').addEventListener('pointerdown', e => {
   };
   const up = () => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
-    chart.applyOptions({ handleScroll: baseOptions().handleScroll, handleScale: baseOptions().handleScale });
+    chart.applyOptions({ handleScroll: hsOf(chart), handleScale: baseOptions().handleScale });
     const g = DW.drag; DW.drag = null;
     if (g && g.moved) { DW.undo.push(g.snap); if (DW.undo.length > 50) DW.undo.shift(); dwSave(); DW.justDragged = true; setTimeout(() => { DW.justDragged = false; }, 50); }
   };

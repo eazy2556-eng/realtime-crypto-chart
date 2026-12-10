@@ -3,6 +3,8 @@
 // 오른쪽 가격 축을 위로 끌면 늘이고 아래로 끌면 줄인다. 휠도 되고, 더블클릭(두 번 탭)하면 자동 맞춤으로.
 // 라이브러리 기본 기능은 퍼센트 축과 휴대폰에서 안 돼서, 자동 맞춤 범위를 직접 정하는 방식으로 만든다.
 // 직접 늘인 동안에는 차트 안을 마우스로 위아래로 끌어 가격 범위를 옮길 수 있다.
+const TOUCHES = new Set(); // 지금 메인 차트를 누르고 있는 손가락
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, e => TOUCHES.delete(e.pointerId), true);
 const PZR = new Map(); // 차트 → { min, max } (직접 정한 가격 범위, 여백 제외). 없으면 자동 맞춤
 function pzProvider(c, role, base) { // role: 'anchor'(범위를 정하는 시리즈) · 'other'(직접 정한 동안 자동 맞춤에서 빠짐)
   return orig => {
@@ -91,14 +93,20 @@ $('.chart-area').addEventListener('pointerdown', e => {
   // 차트 안을 마우스로 끌면 위아래로도 자유롭게 옮긴다 (좌우는 차트가 알아서). 자동 맞춤 중이면 위아래로 12px 넘게,
   // 옆보다 위아래로 더 크게 끌 때 그 자리 범위를 직접 정한 범위로 바꿔 옮긴다 ("자동 맞춤" 버튼·가격 축 더블클릭으로 되돌림).
   // 끈 거리(픽셀)만큼 옮긴다. 예전처럼 커서 아래 가격을 매번 다시 읽으면 옮긴 범위가 되먹임돼 절반만 움직이거나 떨렸다.
-  // 휴대폰은 위아래로 쓸면 페이지가 스크롤되게 그대로 둔다
-  if (e.pointerType === 'touch' || S.tool !== 'cursor' || e.shiftKey || t.y > t.H) return; // 아래 시간축 위에서는 하지 않는다
+  // 휴대폰: 메인 캔들 차트에서는 손가락으로도 위아래·좌우로 자유롭게 옮긴다 (페이지 스크롤 대신).
+  // 아래 지표 창은 위아래로 쓸면 페이지가 스크롤되게 그대로 둔다. 두 손가락(확대·축소)이 되면 손을 뗀다
+  const touch = e.pointerType === 'touch';
+  if (touch && t.c !== chart) return;
+  if (S.tool !== 'cursor' || e.shiftKey || t.y > t.H) return; // 아래 시간축 위에서는 하지 않는다
+  if (touch) { TOUCHES.add(e.pointerId); if (TOUCHES.size > 1) return; }
   // 위아래로 옮기기 시작하면 그 끌기의 좌우 이동도 여기서 맡는다. 가격 범위를 다시 계산하게 하는 갱신(시간축 제자리 두기)이
   // 라이브러리가 하던 끌기를 끊어서, 라이브러리 끌기는 잠시 끄고 좌우·위아래를 한곳에서 같이 옮긴다 (도형 끌기와 같은 방식)
   const c = t.c, ts = c.timeScale(), x0 = e.clientX, y0 = e.clientY, manual = PZR.has(c);
   let base = null, xOn = 0, posOn = 0, pxPerBar = 0;
   const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
     if (DW.drag) return; // 도형을 옮기는 중
+    if (touch && TOUCHES.size > 1) return up(); // 두 손가락 확대·축소는 차트에 맡긴다
     if (!(ev.buttons & 1)) return up(); // 창 밖에서 버튼을 뗀 경우
     const dx = ev.clientX - x0, dy = ev.clientY - y0;
     if (!base) {
@@ -107,7 +115,7 @@ $('.chart-area').addEventListener('pointerdown', e => {
       pxPerBar = ts.options().barSpacing; // 지금 봉 간격 (확대·축소하면 바뀐다)
       if (!base || !(pxPerBar > 0)) { base = null; return up(); }
       xOn = dx; posOn = ts.scrollPosition();
-      c.applyOptions({ handleScroll: Object.assign({}, baseOptions().handleScroll, { pressedMouseMove: false }) });
+      c.applyOptions({ handleScroll: Object.assign({}, hsOf(c), { pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false }) });
     }
     const ps = c.priceScale('right').options(), mg = ps.scaleMargins || { top: .1, bottom: .1 }, span = pzHeight(c) * (1 - mg.top - mg.bottom);
     if (!(span > 0)) return;
@@ -118,7 +126,8 @@ $('.chart-area').addEventListener('pointerdown', e => {
   };
   const up = () => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
-    if (base) c.applyOptions({ handleScroll: baseOptions().handleScroll });
+    if (base) c.applyOptions({ handleScroll: hsOf(c) });
+    base = null;
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }, true);

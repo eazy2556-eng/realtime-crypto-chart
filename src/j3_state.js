@@ -206,7 +206,7 @@ function baseOptions() {
     rightPriceScale: { borderColor: C.line, minimumWidth: 84, entireTextOnly: true },
     timeScale: { borderColor: C.line, rightOffset: 8, barSpacing: 7, minBarSpacing: 0.5, timeVisible: spec.intraday, secondsVisible: spec.unit === 's', tickMarkFormatter: tickFmt },
     localization: { locale: 'ko-KR', timeFormatter: crossTime },
-    // 휴대폰: 차트 위에서 위아래로 쓸면 페이지가 스크롤되게 (좌우는 차트 이동)
+    // 휴대폰: 아래 지표 창 위에서 위아래로 쓸면 페이지가 스크롤되게 (좌우는 차트 이동). 메인 캔들 차트는 hsOf에서 따로
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     // 가격 축 끌기는 직접 만든 것을 쓴다 (퍼센트 축·휴대폰에서도 되게)
     handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: false }, axisDoubleClickReset: { time: true, price: false } },
@@ -214,7 +214,9 @@ function baseOptions() {
 }
 let cur = null; // 지금 보는 종목 { sid, vk, V(거래소), native, title, ... }
 const wmText = () => cur ? `${EX_TV[cur.ex]}:${cur.title} · ${spec.label}` : '';
-const mainOptions = () => Object.assign(baseOptions(), { watermark: { visible: prefs.wmOn, text: wmText(), fontSize: 52, color: C.wm, horzAlign: 'center', vertAlign: 'center' } });
+// 메인 캔들 차트는 휴대폰에서도 손가락으로 끌면 페이지가 아니라 차트가 움직인다 (위아래 이동은 j7f_scale에서 직접)
+const hsOf = c => c === chart ? Object.assign({}, baseOptions().handleScroll, { vertTouchDrag: true }) : baseOptions().handleScroll;
+const mainOptions = () => Object.assign(baseOptions(), { handleScroll: Object.assign({}, baseOptions().handleScroll, { vertTouchDrag: true }), watermark: { visible: prefs.wmOn, text: wmText(), fontSize: 52, color: C.wm, horzAlign: 'center', vertAlign: 'center' } });
 applyTheme();
 const chart = LC.createChart($('#mainChart'), mainOptions());
 const charts = [];

@@ -251,8 +251,9 @@ function rebuildIndicators() {
     list.filter(R => R.inst.pane === key).forEach(R => mountInd(R, P.chart, false));
   }
   const panes = [...PANES.values()];
-  chart.applyOptions({ timeScale: { visible: panes.length === 0 } });
-  panes.forEach((P, k) => P.chart.applyOptions({ timeScale: { visible: k === panes.length - 1 } }));
+  // 시간축은 아래 창이 있어도 캔들이 있는 메인 차트 바로 밑에 둔다 (십자선 시각도 캔들 기준으로 보이게)
+  chart.applyOptions({ timeScale: { visible: true } });
+  panes.forEach(P => P.chart.applyOptions({ timeScale: { visible: false } }));
   buildLegendRows();
 }
 
@@ -548,7 +549,7 @@ function setCross(o, i, time) {
   try { if (!s || !isN(v)) o.clearCrosshairPosition(); else o.setCrosshairPosition(v, time, s); } catch {}
 }
 // 마지막 봉 오른쪽 빈 곳(앞으로 봉이 생길 자리)에 십자선을 두면 라이브러리가 시간을 몰라 시간축 글자를 그리지 않는다.
-// 그 칸의 봉 시각을 미래 칸 계산(timeAt)으로 구해, 시간축이 보이는 맨 아래 차트에 라이브러리 글자와 같은 모양으로 띄운다
+// 그 칸의 봉 시각을 미래 칸 계산(timeAt)으로 구해, 시간축이 보이는 메인 차트에 라이브러리 글자와 같은 모양으로 띄운다
 let futEl = null;
 function futLabel(lg) {
   const n = S.bars.length, i = lg == null ? NaN : Math.round(lg);

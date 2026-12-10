@@ -152,6 +152,8 @@
 .chart-area .chart table tr:first-child>td:last-child,.chart-area .chart table tr:first-child>td:last-child *{touch-action:none;cursor:ns-resize}
 /* 브러시: 그리는 동안 화면이 스크롤되지 않게 */
 .main-pane.brushing .chart,.main-pane.brushing .chart *{touch-action:none!important;cursor:crosshair}
+/* 휴대폰: 메인 캔들 차트를 손가락으로 끌면 페이지가 아니라 차트가 움직이게 (페이지 스크롤은 아래 지표 창·옆 칸에서) */
+#mainChart,#mainChart *{touch-action:none}
 /* 알림 */
 #alertBtn{position:relative}
 .al-badge{position:absolute;right:1px;top:1px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--down);color:#fff;font-size:10px;font-weight:700;line-height:15px;text-align:center}
