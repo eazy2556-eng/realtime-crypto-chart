@@ -125,7 +125,7 @@ if (!EMBED) {
     if (sig === MC.look) return;
     MC.look = sig;
     clearTimeout(MC.lt);
-    MC.lt = setTimeout(() => { MC.frames.forEach(f => f.contentWindow && f.contentWindow.postMessage({ bc: 'look' }, mcOrigin)); domRefresh(); }, 400);
+    MC.lt = setTimeout(() => MC.frames.forEach(f => f.contentWindow && f.contentWindow.postMessage({ bc: 'look' }, mcOrigin)), 400);
   };
   mcApply();
 }

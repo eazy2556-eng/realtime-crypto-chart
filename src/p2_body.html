@@ -52,9 +52,13 @@
 .ex-badge[data-ex="binance"]{color:#f0b90b}
 .ex-badge[data-ex="bitget"]{color:#00c6c2}
 .ex-badge[data-ex="okx"]{color:var(--fg)}
+.ex-badge[data-ex="gate"]{color:#3d7bff}
+.ex-badge[data-ex="cap"]{color:#b07cff}
 .w-ex{margin-left:5px;font-size:10px;font-weight:500;padding:0 4px;border-radius:3px;background:var(--raise);color:var(--muted)}
 .w-ex[data-ex="binance"]{color:#f0b90b}
 .w-ex[data-ex="bitget"]{color:#00c6c2}
+.w-ex[data-ex="gate"]{color:#3d7bff}
+.w-ex[data-ex="cap"]{color:#b07cff}
 .vtabs{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 10px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{height:30px;padding:0 12px;font-size:12px;color:var(--muted)}
@@ -253,16 +257,7 @@ html.embed,html.embed body{height:100%!important;overflow:hidden!important}
 .band-legend b{font-weight:500;font-variant-numeric:tabular-nums}
 /* 마지막 봉 오른쪽 빈 곳의 십자선 시간 (라이브러리 시간축 글자와 같은 크기: 높이 23px, 가운데 맞춤) */
 .fut-lbl{position:absolute;z-index:4;height:23px;line-height:23px;padding:0 9px;transform:translateX(-50%);white-space:nowrap;pointer-events:none;font-size:11px;font-family:"IBM Plex Sans KR",-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
-/* 도미넌스 (TradingView 위젯) — 차트 자리에 겹쳐 띄움. 이 앱의 작도·차트 유형·지표·비교는 쓸 수 없어서 흐리게 */
 .chart-area{position:relative}
-.tv-pane{position:absolute;inset:0;z-index:20;background:var(--bg)}
-.dom-load{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--muted);font-size:13px}
-.tv-pane .tradingview-widget-container{position:absolute;inset:0;z-index:1}
-.tradingview-widget-container__widget{width:100%;height:100%}
-.app.tv-on .chart-area{overflow:hidden!important}
-.app.tv-on .tools,.app.tv-on #typeBtn,.app.tv-on #indBtn,.app.tv-on #cmpBtn{opacity:.35;pointer-events:none}
-.ex-badge[data-ex="tv"]{color:#2962ff}
-#domBtn[aria-pressed="true"]{background:var(--raise);color:var(--accent)}
 .embed #domBtn{display:none}
 </style>
 <div class="app">
@@ -291,9 +286,9 @@ html.embed,html.embed body{height:100%!important;overflow:hidden!important}
       <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 13l4-4 3 2 6-6"/><path d="M2 15.5h14M11 5h4v4" opacity=".55"/></svg>
       <span>비교</span>
     </button>
-    <button type="button" class="tb-btn" id="domBtn" aria-pressed="false" title="테더 도미넌스 (USDT.D) — USDT 시가총액이 코인 전체 시가총액에서 차지하는 비율. 누르면 지금 차트 자리에 TradingView 차트로 보이고, 한 번 더 누르면 돌아가요">
+    <button type="button" class="tb-btn" id="domBtn" title="도미넌스 — BTC.D·ETH.D·USDT.D·OTHERS.D 등. 시가총액 상위 125개 코인으로 계산해 이 차트로 그려서 지표·작도·알림을 다 쓸 수 있어요">
       <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 10A6.5 6.5 0 1 1 8 2.5"/><path d="M10.5 1.5a6 6 0 0 1 6 6h-6z"/></svg>
-      <span>USDT.D</span>
+      <span>도미넌스</span>
     </button>
     <span class="grow"></span>
     <button type="button" class="conn" id="conn" data-state="connecting" data-pop="latPop" aria-haspopup="true" aria-expanded="false" title="연결 상태와 지연 시간">
@@ -341,7 +336,6 @@ html.embed,html.embed body{height:100%!important;overflow:hidden!important}
       <div class="overlay" id="overlay"><div class="spinner" id="spinner"></div><p id="overlayMsg">차트 불러오는 중…</p><button type="button" class="btn-primary" id="retryBtn" hidden>다시 시도</button></div>
     </div>
     <div class="panes" id="panes"></div>
-    <div class="tv-pane" id="tvPane" hidden></div>
   </main>
   </div>
 

@@ -241,24 +241,22 @@ function renderMeta() {
   $('#symText').textContent = cur.title;
   $('#exBadge').textContent = cur.V.label;
   $('#exBadge').dataset.ex = cur.ex;
-  $('#sumSym').innerHTML = `${esc(S.base)}<small>/${esc(S.quote)}</small>`;
+  $('#sumSym').innerHTML = S.quote ? `${esc(S.base)}<small>/${esc(S.quote)}</small>` : esc(S.base); // 도미넌스는 견적 통화가 없다
   $('#sumSub').textContent = cur.V.label;
-  $('#lgSym').textContent = `${S.base}/${S.quote}${cur.mk === 'perp' ? ' 무기한' : ''}`;
+  $('#lgSym').textContent = `${S.base}${S.quote ? '/' + S.quote : ''}${cur.mk === 'perp' ? ' 무기한' : ''}`;
   $('#lgIv').textContent = spec.label;
-  $('#lgEx').textContent = EX_LABEL[cur.ex];
+  $('#lgEx').textContent = EX_LABEL[cur.ex] || cur.V.label;
   $('#sumVolL').textContent = `24h 거래량(${S.base})`;
   $('#sumQvL').textContent = `24h 거래대금(${S.quote})`;
-  $('#tcP').textContent = $('#bcP').textContent = `가격(${S.quote})`;
+  $('#tcP').textContent = $('#bcP').textContent = S.quote ? `가격(${S.quote})` : '값(%)';
   $('#tcQ').textContent = $('#bcQ').textContent = `수량(${S.base})`;
   $('#bcT').textContent = `합계(${S.quote})`;
   chart.applyOptions({ watermark: { text: wmText() } });
   $$('#watchList .w-item').forEach(li => li.classList.toggle('active', li.dataset.s === cur.sid));
-  if (TVM.sym) tvMeta(); // 차트 자리에 도미넌스를 띄운 동안은 위쪽 표시도 도미넌스로
 }
 async function load(sid, ivId) {
   rpExit(true);
   if (!sidInfo(sid)) sid = 'binance:spot:BTCUSDT';
-  if (TVM.sym && cur && sid !== cur.sid) exitTv(); // 다른 종목을 고르면 원래 차트로
   const symChanged = !cur || sid !== cur.sid || S.infoFor !== sid, venueChanged = !cur || cur.vk !== sidInfo(sid).vk;
   if (!cur || sid !== cur.sid) cur = makeCur(sid);
   setVenueIntervals(cur.V);
@@ -270,7 +268,6 @@ async function load(sid, ivId) {
   }
   const token = ++S.token;
   prefs.sym = sid; prefs.interval = sp.id; spec = sp; savePrefs();
-  domRefresh();
   mcMoved(sid, sp.id);
   Object.assign(S, { loading: true, raw: [], bars: [], tIndex: new Map(), noMore: false, older: false, renderedN: 0, indRenderedN: 0, futBase: null });
   hoverIdx = null;
@@ -336,7 +333,7 @@ async function loadOlder() {
 }
 
 // ───────── 관심 종목 (여러 거래소 섞어서) ─────────
-const EX_SHORT = { binance: 'BN', bitget: 'BG', okx: 'OKX' };
+const EX_SHORT = { binance: 'BN', bitget: 'BG', okx: 'OKX', gate: 'GT', cap: '도미' };
 const watchRows = new Map();
 function renderWatch() {
   const ul = $('#watchList');
@@ -347,7 +344,7 @@ function renderWatch() {
     const [b, q] = s.V.split(s.native), li = document.createElement('li');
     li.className = 'w-item' + (cur && sid === cur.sid ? ' active' : '');
     li.dataset.s = sid;
-    li.innerHTML = `<button type="button" class="w-row" data-open="${esc(sid)}" title="${esc(s.V.label)} ${esc(s.native)}"><span class="w-sym">${esc(b)}<small>/${esc(q)}</small><span class="w-ex" data-ex="${s.V.ex}">${EX_SHORT[s.V.ex]}${s.V.mk === 'perp' ? '·선물' : ''}</span></span><span class="w-last num">—</span><span class="w-chg num">—</span></button><button type="button" class="w-del" data-del="${esc(sid)}" aria-label="${esc(b + q)} 관심 종목에서 빼기" title="관심 종목에서 빼기">${ICON_X}</button>`;
+    li.innerHTML = `<button type="button" class="w-row" data-open="${esc(sid)}" title="${esc(s.V.label)} ${esc(s.native)}"><span class="w-sym">${esc(b)}${q ? `<small>/${esc(q)}</small>` : ''}<span class="w-ex" data-ex="${s.V.ex}">${EX_SHORT[s.V.ex]}${s.V.mk === 'perp' ? '·선물' : ''}</span></span><span class="w-last num">—</span><span class="w-chg num">—</span></button><button type="button" class="w-del" data-del="${esc(sid)}" aria-label="${esc(b + q)} 관심 종목에서 빼기" title="관심 종목에서 빼기">${ICON_X}</button>`;
     ul.append(li);
     const r = { last: li.querySelector('.w-last'), chg: li.querySelector('.w-chg'), price: null };
     watchRows.set(sid, r);
@@ -396,7 +393,7 @@ $('#watchList').addEventListener('click', e => {
   if (del) { prefs.watch = prefs.watch.filter(x => x !== del.dataset.del); savePrefs(); renderWatch(); resubscribe(); return; }
   const row = e.target.closest('[data-open]');
   if (!row) return;
-  if (row.dataset.open !== cur.sid) load(row.dataset.open, prefs.interval); else exitTv(); // 같은 종목이면 도미넌스만 닫는다
+  if (row.dataset.open !== cur.sid) load(row.dataset.open, prefs.interval);
 });
 
 // ───────── 체결 · 호가 ─────────

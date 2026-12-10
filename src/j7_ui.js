@@ -530,7 +530,8 @@ async function loadTickers(vk) {
 function buildVtabs() {
   const [ex, mk] = searchVk.split(':');
   $('#vtabs').innerHTML = '<div class="seg" role="group" aria-label="거래소">' + Object.keys(EX_LABEL).map(e => `<button type="button" data-vex="${e}" aria-pressed="${e === ex}">${EX_LABEL[e]}</button>`).join('') + '</div>'
-    + '<div class="seg" role="group" aria-label="시장">' + ['spot', 'perp'].map(m => `<button type="button" data-vmk="${m}" aria-pressed="${m === mk}">${MK_LABEL[m]}</button>`).join('') + '</div>';
+    + '<div class="seg" role="group" aria-label="시장">' + ['spot', 'perp'].map(m => `<button type="button" data-vmk="${m}" aria-pressed="${m === mk}">${MK_LABEL[m]}</button>`).join('') + '</div>'
+    + `<div class="seg" role="group" aria-label="계산 지수"><button type="button" data-vex="cap" data-vmk="dom" aria-pressed="${searchVk === 'cap:dom'}" title="시가총액 상위 125개 코인으로 계산한 도미넌스">도미넌스</button></div>`;
 }
 async function showVenueList() {
   buildVtabs(); buildQtabs();
@@ -565,6 +566,25 @@ function idxItems(q) {
   }
   return out;
 }
+// 도미넌스: 이름으로 찾으면 어느 탭에서든 보여 준다 (값은 도미넌스 목록에서). 도미넌스·도미로 찾으면 전부
+function domItems(q) {
+  if (!q) return [];
+  const all = q.startsWith('DOMIN') || /도미/.test(q), vk = 'cap:dom', out = [];
+  for (const [n, d] of Object.entries(DOM_DEF)) {
+    const at = all || d.top(q) ? 'top' : d.near && d.near(q) ? 'near' : null;
+    if (!at) continue;
+    if (!TK[vk] && !idxLoading.has(vk)) { idxLoading.add(vk); loadTickers(vk).then(() => { if (!$('#search').hidden) renderSearch(); }, () => {}).finally(() => idxLoading.delete(vk)); }
+    out.push({ sid: vk + ':' + n, at, dom: n, t: TK[vk] && TK[vk].find(x => x.native === n) });
+  }
+  return out;
+}
+function domRow(x, i, sel, inWatch) {
+  const d = DOM_DEF[x.dom], t = x.t;
+  return `<li role="option" id="so${i}" class="s-row${sel ? ' sel' : ''}" data-s="${esc(x.sid)}" aria-selected="${sel}">
+    <span class="coin" style="--h:${hue(d.coin)}">${esc(d.coin.slice(0, 1))}</span>
+    <span class="s-name"><span><b>${esc(x.dom)}</b><small> ${esc(d.name)}</small></span><span class="s-sub">도미넌스 (계산) · 시가총액 상위 125개 기준${searchMode === 'add' && inWatch.has(x.sid) ? ' · 관심 종목에 있음' : ''}</span></span>
+    <span class="s-last num">${t ? t.last.toFixed(3) + '%' : ''}</span><span class="s-chg num ${t ? (t.pct >= 0 ? 'up' : 'down') : ''}">${t ? fpct(t.pct) : ''}</span></li>`;
+}
 function idxRow(x, i, sel, inWatch) {
   const V = VENUES[x.vk], t = x.t, native = x.sid.slice(x.vk.length + 1);
   return `<li role="option" id="so${i}" class="s-row${sel ? ' sel' : ''}" data-s="${esc(x.sid)}" aria-selected="${sel}">
@@ -578,28 +598,27 @@ function renderSearch() {
   const q = $('#searchInput').value.toUpperCase().replace(/[\s/\-_.]/g, ''), scored = [];
   for (const t of list) {
     if (searchQuote !== 'ALL' && t.quote !== searchQuote) continue;
-    const key = t.base + t.quote;
+    const key = (t.base + t.quote).replace(/\./g, ''); // 도미넌스(USDT.D)도 점 없이 찾는다
     let r;
     if (!q) r = 1; else if (key === q || t.base === q) r = 0; else if (key.startsWith(q) || t.base.startsWith(q)) r = 1; else if (key.includes(q)) r = 2; else continue;
     scored.push([r, t]);
   }
   scored.sort((a, b) => a[0] - b[0] || b[1].usd - a[1].usd);
   searchItems = scored.slice(0, 80).map(x => x[1]); searchSel = 0;
-  // 거래소 목록 밖에서 더 찾는 줄: 나스닥·S&P(다른 거래소 종목도)와 도미넌스(TradingView, 차트 보기에서만)
+  // 거래소 목록 밖에서 더 찾는 줄: 나스닥·S&P(다른 거래소 종목도)와 도미넌스
   // 'top'은 맨 위, 'near'는 첫 결과 바로 아래 (BTC를 치고 Enter하면 그대로 BTC 종목이 열리게)
-  const dh = domHits(q), doms = searchMode === 'open' ? dh : [], domTop = searchMode === 'open' ? [] : dh.filter(x => x.at === 'top').map(x => x.sym);
-  const extra = idxItems(q).concat(doms.map(x => ({ sid: 'tv:' + x.sym, at: x.at, dom: x.sym })));
+  if (searchVk === 'cap:dom') searchItems = searchItems.map(t => ({ sid: t.sid, dom: t.native, t }));
+  const extra = idxItems(q).concat(searchVk === 'cap:dom' ? [] : domItems(q));
   const exSids = new Set(extra.map(x => x.sid));
   searchItems = searchItems.filter(t => !exSids.has(t.sid));
   searchItems.splice(Math.min(1, searchItems.length), 0, ...extra.filter(x => x.at === 'near'));
   searchItems.unshift(...extra.filter(x => x.at === 'top'));
   const inWatch = new Set(prefs.watch), V = VENUES[searchVk];
-  const domNote = domTop.length ? `<li class="empty">도미넌스(${domTop.join('·')})는 거래소 종목이 아니라서 관심 종목이나 비교에는 넣을 수 없어요. 종목 검색에서 고르면 차트 자리에 TradingView 차트로 보여요.</li>` : '';
-  $('#searchList').innerHTML = domNote + searchItems.map((t, i) => t.dom ? domRow(t.dom, i, i === 0) : t.idx ? idxRow(t, i, i === 0, inWatch) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
+  $('#searchList').innerHTML = searchItems.map((t, i) => t.dom ? domRow(t, i, i === 0, inWatch) : t.idx ? idxRow(t, i, i === 0, inWatch) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
     <span class="coin" style="--h:${hue(t.base)}">${esc(t.base.slice(0, 1))}</span>
     <span class="s-name"><span><b>${esc(t.base)}</b><small>/${esc(t.quote)}${V.mk === 'perp' ? ' 무기한' : ''}</small></span><span class="s-sub">${V.label}${searchMode === 'add' && inWatch.has(t.sid) ? ' · 관심 종목에 있음' : ''} · 거래대금 $${fvol(t.usd)}</span></span>
     <span class="s-last num">${fmt(t.last, autoPrec(t.last))}</span><span class="s-chg num ${t.pct >= 0 ? 'up' : 'down'}">${fpct(t.pct)}</span></li>`).join('')
-    || (domNote ? '' : '<li class="empty">일치하는 종목이 없어요.</li>');
+    || '<li class="empty">일치하는 종목이 없어요.</li>';
   $('#searchInput').setAttribute('aria-activedescendant', searchItems.length ? 'so0' : '');
   $('#searchList').scrollTop = 0;
 }
@@ -612,14 +631,14 @@ function moveSel(d) {
   $('#searchInput').setAttribute('aria-activedescendant', 'so' + searchSel);
 }
 const buildQtabs = () => {
-  const qs2 = VENUES[searchVk].mk === 'perp' ? ['ALL', 'USDT', 'USDC'] : QTABS;
+  const qs2 = searchVk === 'cap:dom' ? [] : VENUES[searchVk].mk === 'perp' ? ['ALL', 'USDT', 'USDC'] : QTABS; // 도미넌스는 견적 통화가 없다
   if (!qs2.includes(searchQuote)) searchQuote = 'ALL';
   $('#qtabs').innerHTML = qs2.map(q => `<button type="button" data-q="${q}" aria-pressed="${q === searchQuote}">${q === 'ALL' ? '전체' : q}</button>`).join('');
 };
-function openSearch(mode, initial) {
+function openSearch(mode, initial, vk) {
   closePops();
   lastFocus = document.activeElement; searchMode = mode;
-  searchVk = cur ? cur.vk : 'binance:spot';
+  searchVk = vk || (cur ? cur.vk : 'binance:spot');
   $('#searchTitle').textContent = mode === 'add' ? '관심 종목 추가' : mode === 'cmp' ? '비교할 종목 고르기' : '종목 검색';
   $('#search').hidden = false;
   const inp = $('#searchInput');
@@ -634,8 +653,6 @@ function closeSearch() {
 function choose(sid) {
   const mode = searchMode;
   closeSearch();
-  const ds = domOfSid(sid);
-  if (ds) { enterTv(ds); return; }
   const s = sidInfo(sid);
   if (!s) return;
   if (mode === 'cmp') return addCompare(sid);
@@ -649,13 +666,14 @@ function choose(sid) {
     fetchPrec([sid]).then(() => { const r = watchRows.get(sid); if (r && watchCache[sid]) updateWatchRow(sid, r, false); });
     toast(`${name} · 관심 종목에 추가했어요.`);
   } else if (sid !== cur.sid) load(sid, prefs.interval);
-  else exitTv(); // 같은 종목을 다시 고르면 도미넌스만 닫는다
 }
+$('#domBtn').addEventListener('click', () => openSearch('open', '', 'cap:dom')); // 도미넌스 목록을 바로 연다
 $('#vtabs').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   const [ex, mk] = searchVk.split(':');
   searchVk = (b.dataset.vex || ex) + ':' + (b.dataset.vmk || mk);
+  if (!VENUES[searchVk]) searchVk = (b.dataset.vex || 'binance') + ':' + (b.dataset.vmk === 'perp' ? 'perp' : 'spot'); // 도미넌스 탭에서 거래소·시장을 누른 경우
   showVenueList();
   $('#searchInput').focus();
 });
@@ -716,4 +734,3 @@ setTab(prefs.tab);
 if (!EMBED) { renderWatch(); fetchWatchInit(); }
 rebuildIndicators();
 load(prefs.sym, prefs.interval);
-if (prefs.tvSym && DOMS[prefs.tvSym]) enterTv(prefs.tvSym); // 지난번에 도미넌스를 보던 중이면 그대로

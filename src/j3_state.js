@@ -35,7 +35,7 @@ function normalizePanes() {
   prefs.panes = (prefs.panes || []).filter(k => used.includes(k)).concat(used.filter(k => !(prefs.panes || []).includes(k)));
   for (const k of Object.keys(prefs.paneH)) if (!used.includes(k)) delete prefs.paneH[k];
 }
-const SID_RE = /^(binance|bitget|okx):(spot|perp):[A-Za-z0-9._-]{2,40}$/;
+const SID_RE = /^(binance|bitget|okx|gate):(spot|perp):[A-Za-z0-9._-]{2,40}$|^cap:dom:[A-Z0-9]{2,12}\.D$/; // cap:dom = 계산한 도미넌스
 const EXTRA_WATCH = ['binance:perp:BTCUSDT', 'bitget:perp:BTCUSDT', 'okx:perp:BTC-USDT-SWAP'];
 const DEFAULTS = {
   sym: 'binance:spot:BTCUSDT', interval: '1m', type: 'candle', scale: 'n', invert: false, theme: 'dark', tab: 'trades',
@@ -109,7 +109,8 @@ const prefs = (() => {
   p.calc = { rate: fin(cc.rate) && cc.rate > 0 ? cc.rate : null, usdt: pos(cc.usdt), krw: pos(cc.krw), last: cc.last === 'krw' ? 'krw' : 'usdt' };
   if (!p.layout || typeof p.layout !== 'object') p.layout = {};
   p.layout = { n: ['1', '2v', '2h', '3', '4'].includes(p.layout.n) ? p.layout.n : '1', syncSym: !!p.layout.syncSym, syncIv: !!p.layout.syncIv, syncX: p.layout.syncX !== false };
-  p.tvSym = typeof p.tvSym === 'string' && /^[A-Z0-9]{2,10}\.D$/.test(p.tvSym) ? p.tvSym : null; // 차트 자리에 띄운 도미넌스 (USDT.D 등)
+  if (typeof p.tvSym === 'string' && SID_RE.test('cap:dom:' + p.tvSym)) p.sym = 'cap:dom:' + p.tvSym; // 예전 TradingView 도미넌스를 보던 중이면 계산한 도미넌스로
+  delete p.tvSym;
   for (const k of ['upC', 'dnC']) if (!/^#[0-9a-f]{6}$/i.test(p[k] || '')) p[k] = null;
   return p;
 })();

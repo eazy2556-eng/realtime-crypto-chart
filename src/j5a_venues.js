@@ -20,8 +20,8 @@ async function getJSON(urls) {
 const num = v => +v;
 const qs = o => Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 const decs = v => decOf(String(v).includes('e') ? Number(v).toFixed(12) : v);
-const EX_LABEL = { binance: '바이낸스', bitget: '비트겟', okx: 'OKX' };
-const EX_TV = { binance: 'BINANCE', bitget: 'BITGET', okx: 'OKX' };
+const EX_LABEL = { binance: '바이낸스', bitget: '비트겟', okx: 'OKX', gate: '게이트' }; // 종목 검색의 거래소 탭
+const EX_TV = { binance: 'BINANCE', bitget: 'BITGET', okx: 'OKX', gate: 'GATEIO', cap: 'CRYPTOCAP' };
 const MK_LABEL = { spot: '현물', perp: '무기한 선물' };
 const BN_IV = ['1s', '1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '3d', '1w', '1M'];
 
@@ -235,14 +235,126 @@ function parseOkx(m, conn) {
   return [];
 }
 
+// ── 게이트io (v4) ──
+// 현물은 api.gateio.ws, USDT 무기한 선물은 같은 주소의 /futures/usdt. 캔들은 지금부터 10000개 전까지만 준다 (1분봉이면 약 7일).
+// 선물 수량은 계약 수라서 계약 1개 = 몇 개의 코인(quanto_multiplier)을 곱해 코인 단위로 바꾼다
+const GATE_IV = { '1s': '1s', '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '2h': '2h', '4h': '4h', '6h': '6h', '8h': '8h', '12h': '12h', '1d': '1d', '3d': '3d', '1w': '1w', '1M': '30d' };
+const GATE_IV_BACK = Object.fromEntries(Object.entries(GATE_IV).map(([k, v]) => [v, k]));
+const GATE_CT = {}; // 선물 계약 1개 = 몇 개의 코인인지
+const GATE_MAX = 10000; // 지금부터 이만큼 전 캔들까지만 받을 수 있다
+function gateVenue(mk) {
+  const spot = mk === 'spot', H = 'https://api.gateio.ws/api/v4', P = spot ? '/spot' : '/futures/usdt';
+  // 현물 1개월봉은 달력 기준(1일 시작)이지만 선물 30d는 날짜가 밀려서 뺀다. 1초봉은 현물만
+  const iv = Object.keys(GATE_IV).filter(k => spot || (k !== '1s' && k !== '1M'));
+  const openOf = (last, pct) => { const c = +last, p = +pct; return isFinite(p) && p > -100 ? c / (1 + p / 100) : c; };
+  const tk = x => spot
+    ? { c: +x.last, o: openOf(x.last, x.change_percentage), h: +x.high_24h, l: +x.low_24h, v: +x.base_volume, q: +x.quote_volume }
+    : { c: +x.last, o: openOf(x.last, x.change_percentage), h: +x.high_24h || +x.last, l: +x.low_24h || +x.last, v: +x.volume_24h_base, q: +x.volume_24h_quote };
+  const notFound = () => { const e = new Error('존재하지 않는 종목이에요'); e.fatal = true; return e; };
+  return {
+    ex: 'gate', mk, iv,
+    async klines(native, id, end) {
+      const sec = (ivMsOf(id) || 30 * DAY) / 1000;
+      let limit = 1000, to;
+      if (end) { // 받을 수 있는 범위(지금부터 10000개)를 넘지 않게 줄인다
+        to = Math.floor(end / 1000);
+        limit = Math.min(1000, GATE_MAX - Math.ceil((Date.now() / 1000 - to) / sec) - 5);
+        if (limit < 1) return { bars: [], more: false };
+      }
+      const q = { [spot ? 'currency_pair' : 'contract']: native, interval: GATE_IV[id], limit, to };
+      let d;
+      try { d = await getJSON(`${H}${P}/candlesticks?${qs(q)}`); }
+      catch (e) { if (end && e.fatal) return { bars: [], more: false }; throw e; } // 너무 오래전 → 더 없음
+      const m = GATE_CT[native];
+      const bars = spot
+        ? d.map(a => ({ t: +a[0] * 1000, o: +a[5], h: +a[3], l: +a[4], c: +a[2], v: +a[6] }))
+        : d.map(a => ({ t: +a.t * 1000, o: +a.o, h: +a.h, l: +a.l, c: +a.c, v: m ? +a.v * m : (+a.sum / +a.c || 0) }));
+      return { bars, more: limit === 1000 && d.length >= 1000 };
+    },
+    async info(native) {
+      let s;
+      try { s = await getJSON(spot ? `${H}/spot/currency_pairs/${native}` : `${H}/futures/usdt/contracts/${native}`); }
+      catch (e) { if (e.fatal) throw notFound(); throw e; }
+      if (!s || (spot ? !s.base : !s.name)) throw notFound();
+      if (spot) return { base: s.base, quote: s.quote, tick: Math.pow(10, -s.precision), prec: +s.precision, qtyPrec: +s.amount_precision, mult: 1 };
+      const mult = +s.quanto_multiplier || 1, [b, qt] = native.split('_');
+      GATE_CT[native] = mult;
+      return { base: b, quote: qt, tick: +s.order_price_round, prec: decs(s.order_price_round), qtyPrec: decs(s.quanto_multiplier), mult };
+    },
+    async ticker(native) { const d = await getJSON(`${H}${P}/tickers?${spot ? 'currency_pair' : 'contract'}=${native}`); if (!d || !d.length) throw notFound(); return tk(d[0]); },
+    async tickers(natives) {
+      const key = spot ? 'currency_pair' : 'contract';
+      let d;
+      if (natives && natives.length <= 20) d = (await Promise.all(natives.map(n => getJSON(`${H}${P}/tickers?${key}=${n}`).catch(() => [])))).flat(); // 몇 개만 필요하면 하나씩 (전체 목록은 크다)
+      else d = await getJSON(`${H}${P}/tickers`);
+      return d.filter(x => x && (!natives || natives.includes(x[key]))).map(x => ({ native: x[key], c: +x.last, o: tk(x).o, qv: +(spot ? x.quote_volume : x.volume_24h_quote) || 0 }));
+    },
+    async precs(natives) {
+      const o = {};
+      await Promise.all(natives.map(n => this.info(n).then(i => { o[n] = i.prec; }, () => {})));
+      return o;
+    },
+    async time() { return +(await getJSON(`${H}/spot/time`)).server_time; },
+    split: native => { const p = native.split('_'); return [p[0], p[1] || '']; },
+    disp: native => spot ? native.replace('_', '') : native.replace('_', '') + '.P',
+    ws: {
+      // 선물: 공식 주소(fx-ws)의 체결·시세가 몇 분씩 늦게 온 적이 있어(2026-12-10, 약 8분) 게이트 웹사이트가 쓰는 주소를 먼저 쓴다.
+      // 그 주소는 호가를 주지 않아서 호가만 공식 주소로 받는다
+      key: spot ? 'gate-spot' : kind => kind === 'book' ? 'gate-perp-book' : 'gate-perp',
+      urls: spot ? ['wss://api.gateio.ws/ws/v4/'] : kind => kind === 'book' ? ['wss://fx-ws.gateio.ws/v4/ws/usdt'] : ['wss://fx-webws.gateio.live/v4/ws/usdt', 'wss://fx-ws.gateio.ws/v4/ws/usdt'], ping: 15000,
+      pingMsg: () => JSON.stringify({ time: Math.floor(Date.now() / 1000), channel: spot ? 'spot.ping' : 'futures.ping' }),
+      topic(kind, native, id) {
+        const c = spot ? 'spot.' : 'futures.';
+        if (kind === 'trade') return { channel: c + 'trades', payload: [native], multi: true };
+        if (kind === 'ticker' || kind === 'mini') return { channel: c + 'tickers', payload: [native], multi: true };
+        if (kind === 'book') return { channel: c + 'order_book', payload: [native, '20', spot ? '100ms' : '0'] };
+        return { channel: c + 'candlesticks', payload: [GATE_IV[id], native] };
+      },
+      sub(args, on) { // 체결·시세는 종목 여러 개를 한 메시지로, 캔들·호가는 하나씩
+        const time = Math.floor(Date.now() / 1000), event = on ? 'subscribe' : 'unsubscribe', by = new Map(), out = [];
+        for (const a of args) {
+          if (a.multi) { if (!by.has(a.channel)) by.set(a.channel, []); by.get(a.channel).push(...a.payload); }
+          else out.push(JSON.stringify({ time, channel: a.channel, event, payload: a.payload }));
+        }
+        for (const [channel, payload] of by) out.push(JSON.stringify({ time, channel, event, payload }));
+        return out;
+      },
+    },
+  };
+}
+function parseGate(m, vk) {
+  if ((m.event !== 'update' && m.event !== 'all') || !m.result) return [];
+  const ch = m.channel, r = m.result, E = m.time_ms;
+  const fresh = T => !E || E - T < 30000; // 30초 넘게 늦게 온 체결은 지난 값이라 버린다
+  if (ch === 'spot.trades') { const T = Math.floor(+r.create_time_ms); return fresh(T) ? [{ vk, native: r.currency_pair, kind: 'trade', T, E, p: +r.price, q: +r.amount, sell: r.side === 'sell' }] : []; }
+  if (ch === 'futures.trades') return r.filter(x => fresh(+x.create_time_ms)).map(x => ({ vk, native: x.contract, kind: 'trade', T: Math.floor(+x.create_time_ms), E, p: +x.price, q: Math.abs(x.size) * (GATE_CT[x.contract] || 1), sell: x.size < 0 }));
+  if (ch === 'spot.tickers' || ch === 'futures.tickers') {
+    const sp = ch === 'spot.tickers';
+    return (Array.isArray(r) ? r : [r]).map(x => {
+      const c = +x.last, p = +x.change_percentage, o = isFinite(p) && p > -100 ? c / (1 + p / 100) : c;
+      return { vk, native: sp ? x.currency_pair : x.contract, kind: 'ticker', c, o, h: +x.high_24h || c, l: +x.low_24h || c, v: +(sp ? x.base_volume : x.volume_24h_base) || 0, q: +(sp ? x.quote_volume : x.volume_24h_quote) || 0 };
+    });
+  }
+  if (ch === 'spot.candlesticks' || ch === 'futures.candlesticks') {
+    return (Array.isArray(r) ? r : [r]).map(k => {
+      const i = k.n.indexOf('_'), native = k.n.slice(i + 1), sp = ch === 'spot.candlesticks';
+      return { vk, native, kind: 'kline', iv: GATE_IV_BACK[k.n.slice(0, i)], E, bar: { t: +k.t * 1000, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: sp ? +k.a : +k.v * (GATE_CT[native] || 1) } };
+    });
+  }
+  if (ch === 'spot.order_book') return [{ vk, native: r.s, kind: 'book', bids: r.bids.map(([p, q]) => [+p, +q]), asks: r.asks.map(([p, q]) => [+p, +q]) }];
+  if (ch === 'futures.order_book') { const mt = GATE_CT[r.contract] || 1; return [{ vk, native: r.contract, kind: 'book', bids: r.bids.map(x => [+x.p, x.s * mt]), asks: r.asks.map(x => [+x.p, x.s * mt]) }]; }
+  return [];
+}
+
 const VENUES = {};
 for (const mk of ['spot', 'perp']) {
   VENUES['binance:' + mk] = binanceVenue(mk);
   VENUES['bitget:' + mk] = bitgetVenue(mk);
   VENUES['okx:' + mk] = okxVenue(mk);
+  VENUES['gate:' + mk] = gateVenue(mk);
 }
 for (const [k, v] of Object.entries(VENUES)) { v.key = k; v.label = `${EX_LABEL[v.ex]} ${MK_LABEL[v.mk]}`; }
-const PARSERS = { 'binance-spot': m => parseBinance(m, 'binance:spot'), 'binance-perp-market': m => parseBinance(m, 'binance:perp'), 'binance-perp-public': m => parseBinance(m, 'binance:perp'), bitget: parseBitget, 'okx-public': parseOkx, 'okx-business': parseOkx };
+const PARSERS = { 'binance-spot': m => parseBinance(m, 'binance:spot'), 'binance-perp-market': m => parseBinance(m, 'binance:perp'), 'binance-perp-public': m => parseBinance(m, 'binance:perp'), bitget: parseBitget, 'okx-public': parseOkx, 'okx-business': parseOkx, 'gate-spot': m => parseGate(m, 'gate:spot'), 'gate-perp': m => parseGate(m, 'gate:perp'), 'gate-perp-book': m => parseGate(m, 'gate:perp') };
 // 종목 ID 풀기
 function sidInfo(sid) {
   const i = sid.indexOf(':'), j = sid.indexOf(':', i + 1), vk = sid.slice(0, j), V = VENUES[vk];
@@ -288,7 +400,7 @@ class Conn {
       const again = this.opened; this.opened = true;
       this.flush(); WSM.status(this, 'live');
       clearInterval(this.pingT);
-      if (this.V.ws.ping) this.pingT = setInterval(() => this.send('ping'), this.V.ws.ping);
+      if (this.V.ws.ping) this.pingT = setInterval(() => this.send(this.V.ws.pingMsg ? this.V.ws.pingMsg() : 'ping'), this.V.ws.ping); // 게이트는 JSON으로 핑
       if (again) WSM.reopened(this);
     };
     ws.onmessage = e => {
@@ -331,7 +443,10 @@ const WSM = {
     }
     for (const [key, g] of groups) {
       let c = this.conns.get(key);
-      if (!c) { c = new Conn(key, g.urls, g.V); this.conns.set(key, c); c.set(g.map); c.connect(); }
+      if (!c) { // 계산으로 만드는 종목(도미넌스)은 거래소 연결 대신 그 종목이 주는 연결을 쓴다
+        c = g.V.ws.feed ? g.V.ws.feed(key) : new Conn(key, g.urls, g.V);
+        this.conns.set(key, c); c.set(g.map); if (c.connect) c.connect();
+      }
       else c.set(g.map);
     }
     for (const [key, c] of [...this.conns]) if (!groups.has(key)) { c.close(); this.conns.delete(key); }
