@@ -2,15 +2,15 @@
 // ───────── 멀티 차트 ─────────
 // 화면을 1~4칸으로 나눈다. 첫 칸은 이 페이지의 차트(오른쪽 시세 패널과 이어짐), 나머지 칸은 같은 앱을 작게 띄운 것.
 // 칸마다 종목·시간 단위·지표를 따로 저장한다. 테마·캔들 색·시간대 같은 모양 설정은 첫 칸을 따른다.
-const MC_LAYOUTS = [['1', '1칸'], ['2v', '좌우 2칸'], ['2h', '위아래 2칸'], ['3', '3칸'], ['4', '4칸']];
-const MC_CELLS = { 1: 1, '2v': 2, '2h': 2, 3: 3, 4: 4 };
+const MC_LAYOUTS = [['1', '1칸'], ['2v', '좌우 2칸'], ['2h', '위아래 2칸'], ['3', '3칸'], ['3v', '좌우 3칸'], ['3h', '위아래 3칸'], ['4', '4칸']];
+const MC_CELLS = { 1: 1, '2v': 2, '2h': 2, 3: 3, '3v': 3, '3h': 3, 4: 4 };
 const MC = { applying: false, frames: [], look: '', lt: null, wide: null, xPend: undefined, xLast: undefined, xRaf: 0, xIn: false, xHid: false };
 const mcOrigin = location.origin === 'null' ? '*' : location.origin; // 파일로 열었을 때는 출처가 없다
 const mcWide = () => innerWidth >= 900;
 const lookSig = () => JSON.stringify(LOOK_KEYS.map(k => prefs[k]));
 function mcIcon(v) {
   const r = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5"/>`;
-  const g = { 1: r(1, 1, 28, 20), '2v': r(1, 1, 13.5, 20) + r(15.5, 1, 13.5, 20), '2h': r(1, 1, 28, 9.5) + r(1, 11.5, 28, 9.5), 3: r(1, 1, 15, 20) + r(17, 1, 12, 9.5) + r(17, 11.5, 12, 9.5), 4: r(1, 1, 13.5, 9.5) + r(15.5, 1, 13.5, 9.5) + r(1, 11.5, 13.5, 9.5) + r(15.5, 11.5, 13.5, 9.5) };
+  const g = { 1: r(1, 1, 28, 20), '2v': r(1, 1, 13.5, 20) + r(15.5, 1, 13.5, 20), '2h': r(1, 1, 28, 9.5) + r(1, 11.5, 28, 9.5), 3: r(1, 1, 15, 20) + r(17, 1, 12, 9.5) + r(17, 11.5, 12, 9.5), '3v': r(1, 1, 8.6, 20) + r(10.7, 1, 8.6, 20) + r(20.4, 1, 8.6, 20), '3h': r(1, 1, 28, 6) + r(1, 8, 28, 6) + r(1, 15, 28, 6), 4: r(1, 1, 13.5, 9.5) + r(15.5, 1, 13.5, 9.5) + r(1, 11.5, 13.5, 9.5) + r(15.5, 11.5, 13.5, 9.5) };
   return `<svg viewBox="0 0 30 22" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">${g[v]}</svg>`;
 }
 function mcApply() {

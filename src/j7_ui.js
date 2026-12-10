@@ -179,7 +179,7 @@ function buildIvBar() {
   const favs = prefs.favIv.map(parseIv).filter(Boolean).sort((a, b) => ivApproxMs(a) - ivApproxMs(b));
   $('#ivs').innerHTML = favs.map(sp => `<button type="button" class="iv" data-iv="${sp.id}" aria-pressed="${sp.id === spec.id}" title="${sp.label} 봉${sp.native ? '' : ' (작은 봉 합성)'}">${sp.label}</button>`).join('');
   const isFav = prefs.favIv.includes(spec.id);
-  $('#ivDropLabel').textContent = isFav ? '' : spec.label;
+  $('#ivDropLabel').textContent = isFav && !EMBED ? '' : spec.label; // 멀티 차트의 작은 칸은 시간 단위 줄을 숨기므로 지금 단위를 여기에
   $('#ivDrop').classList.toggle('on', !isFav);
 }
 function buildIvMenu() {
