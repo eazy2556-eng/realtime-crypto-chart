@@ -35,7 +35,7 @@ function normalizePanes() {
   prefs.panes = (prefs.panes || []).filter(k => used.includes(k)).concat(used.filter(k => !(prefs.panes || []).includes(k)));
   for (const k of Object.keys(prefs.paneH)) if (!used.includes(k)) delete prefs.paneH[k];
 }
-const SID_RE = /^(binance|bitget|okx|gate):(spot|perp):[A-Za-z0-9._-]{2,40}$|^cap:dom:[A-Z0-9]{2,12}\.D$/; // cap:dom = 계산한 도미넌스
+const SID_RE = /^(binance|bitget|okx|gate):(spot|perp):[A-Za-z0-9._-]{2,40}$|^cap:dom:[A-Z0-9]{2,12}\.D$|^(us|kr):stock:\^?[A-Z0-9][A-Z0-9.=-]{0,19}$/; // cap:dom = 계산한 도미넌스, us·kr:stock = 미국·한국 주식
 const EXTRA_WATCH = ['binance:perp:BTCUSDT', 'bitget:perp:BTCUSDT', 'okx:perp:BTC-USDT-SWAP'];
 const DEFAULTS = {
   sym: 'binance:spot:BTCUSDT', interval: '1m', type: 'candle', scale: 'n', invert: false, theme: 'dark', tab: 'trades',
@@ -213,7 +213,7 @@ function baseOptions() {
   };
 }
 let cur = null; // 지금 보는 종목 { sid, vk, V(거래소), native, title, ... }
-const wmText = () => cur ? `${EX_TV[cur.ex]}:${cur.title} · ${spec.label}` : '';
+const wmText = () => cur ? `${cur.V.tvx ? cur.V.tvx(cur.native) : EX_TV[cur.ex] + ':' + cur.title} · ${spec.label}` : '';
 // 메인 캔들 차트는 휴대폰에서도 손가락으로 끌면 페이지가 아니라 차트가 움직인다 (위아래 이동은 j7f_scale에서 직접)
 const hsOf = c => c === chart ? Object.assign({}, baseOptions().handleScroll, { vertTouchDrag: true }) : baseOptions().handleScroll;
 const mainOptions = () => Object.assign(baseOptions(), { handleScroll: Object.assign({}, baseOptions().handleScroll, { vertTouchDrag: true }), watermark: { visible: prefs.wmOn, text: wmText(), fontSize: 52, color: C.wm, horzAlign: 'center', vertAlign: 'center' } });

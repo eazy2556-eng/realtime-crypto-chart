@@ -3,7 +3,7 @@
 function makeCur(sid) {
   const s = sidInfo(sid);
   const [b, q] = s.V.split(s.native);
-  return Object.assign(s, { ex: s.V.ex, mk: s.V.mk, title: s.V.disp(s.native), tv: `${EX_TV[s.V.ex]}:${s.V.disp(s.native)}`, base: b, quote: q });
+  return Object.assign(s, { ex: s.V.ex, mk: s.V.mk, title: s.V.disp(s.native), tv: s.V.tvx ? s.V.tvx(s.native) : `${EX_TV[s.V.ex]}:${s.V.disp(s.native)}`, base: b, quote: q });
 }
 // 작도·수평선 저장 이름 (바이낸스 현물은 예전 이름 그대로)
 const symKey = () => cur.vk === 'binance:spot' ? cur.native : cur.sid;
@@ -118,7 +118,7 @@ function onTrade(ev) {
   if (!S.bars.length || S.loading) { schedule(false); return; }
   const last = S.bars[S.bars.length - 1];
   if (T < last.t) return;
-  const b0 = spec.noTradeNew ? null : bucketStart(T, spec);
+  const b0 = spec.noTradeNew || ev.noNew ? null : bucketStart(T, spec); // 주식은 장 시간 격자가 달라 봉을 시세 받기로만 만든다
   if (b0 !== null && b0 > last.t) pushBar({ t: b0, time: toTime(b0), open: p, high: p, low: p, close: p, volume: q });
   else { last.close = p; if (p > last.high) last.high = p; if (p < last.low) last.low = p; last.volume += q; }
   schedule(false);
@@ -208,7 +208,7 @@ WSM.reopened = conn => { if (conn.key === curConnKey()) resync(); fetchWatchInit
 function setStatus(s) {
   const el = $('#conn');
   el.dataset.state = s;
-  el.querySelector('.conn-text').textContent = { connecting: '연결 중…', live: '실시간', reconnecting: '재연결 중…' }[s] || s;
+  el.querySelector('.conn-text').textContent = { connecting: '연결 중…', live: '실시간', reconnecting: '재연결 중…', closed: '장 마감' }[s] || s;
 }
 async function resync() {
   if (RP.on || S.loading || !S.raw.length) return;
@@ -241,15 +241,18 @@ function renderMeta() {
   $('#symText').textContent = cur.title;
   $('#exBadge').textContent = cur.V.label;
   $('#exBadge').dataset.ex = cur.ex;
-  $('#sumSym').innerHTML = S.quote ? `${esc(S.base)}<small>/${esc(S.quote)}</small>` : esc(S.base); // 도미넌스는 견적 통화가 없다
+  const stk = cur.mk === 'stock'; // 주식: 이름 옆에 기호·통화, 거래량은 주 단위, 고가·저가는 오늘 장 기준
+  $('#sumSym').innerHTML = stk ? `${esc(S.base)}<small> ${esc(stIdx(cur.native) ? cur.native : stMk(cur.native) === 'kr' ? stCode(cur.native) : (ST_INFO.get(cur.native) || {}).name || '')} · ${esc(S.quote)}</small>` : S.quote ? `${esc(S.base)}<small>/${esc(S.quote)}</small>` : esc(S.base); // 도미넌스는 견적 통화가 없다
   $('#sumSub').textContent = cur.V.label;
-  $('#lgSym').textContent = `${S.base}${S.quote ? '/' + S.quote : ''}${cur.mk === 'perp' ? ' 무기한' : ''}`;
+  $('#lgSym').textContent = stk ? S.base : `${S.base}${S.quote ? '/' + S.quote : ''}${cur.mk === 'perp' ? ' 무기한' : ''}`;
   $('#lgIv').textContent = spec.label;
   $('#lgEx').textContent = EX_LABEL[cur.ex] || cur.V.label;
-  $('#sumVolL').textContent = `24h 거래량(${S.base})`;
-  $('#sumQvL').textContent = `24h 거래대금(${S.quote})`;
+  $('#sumVolL').textContent = stk ? '오늘 거래량(주)' : `24h 거래량(${S.base})`;
+  $('#sumQvL').textContent = stk ? `오늘 거래대금(${S.quote})` : `24h 거래대금(${S.quote})`;
+  $('#sumHigh').previousElementSibling.textContent = stk ? '오늘 고가' : '24h 고가';
+  $('#sumLow').previousElementSibling.textContent = stk ? '오늘 저가' : '24h 저가';
   $('#tcP').textContent = $('#bcP').textContent = S.quote ? `가격(${S.quote})` : '값(%)';
-  $('#tcQ').textContent = $('#bcQ').textContent = `수량(${S.base})`;
+  $('#tcQ').textContent = $('#bcQ').textContent = stk ? '수량(주)' : `수량(${S.base})`;
   $('#bcT').textContent = `합계(${S.quote})`;
   chart.applyOptions({ watermark: { text: wmText() } });
   $$('#watchList .w-item').forEach(li => li.classList.toggle('active', li.dataset.s === cur.sid));
@@ -333,7 +336,7 @@ async function loadOlder() {
 }
 
 // ───────── 관심 종목 (여러 거래소 섞어서) ─────────
-const EX_SHORT = { binance: 'BN', bitget: 'BG', okx: 'OKX', gate: 'GT', cap: '도미' };
+const EX_SHORT = { binance: 'BN', bitget: 'BG', okx: 'OKX', gate: 'GT', cap: '도미', us: '미국', kr: '한국' };
 const watchRows = new Map();
 function renderWatch() {
   const ul = $('#watchList');
@@ -407,6 +410,7 @@ function renderTrades() {
 }
 function renderBook() {
   const el = $('#bookList'), b = S.book;
+  if (cur && cur.mk === 'stock') { el.innerHTML = '<div class="empty">주식은 호가를 받지 않아요 (Yahoo 시세는 가격·거래량만 줘요).</div>'; return; }
   if (!b || !b.asks || !b.bids || !b.asks.length || !b.bids.length) { el.innerHTML = '<div class="empty">호가를 기다리는 중…</div>'; return; }
   const levels = Math.max(4, Math.min(20, Math.floor(((el.clientHeight || 380) - 40) / 2 / 19)));
   const asks = b.asks.slice(0, levels), bids = b.bids.slice(0, levels);

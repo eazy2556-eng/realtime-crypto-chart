@@ -49,6 +49,7 @@ class TvLayer {
     const o = this.cd, n = S.bars.length;
     o.vis = false;
     if (!prefs.cd || RP.on || !this.series || !n || S.loading || (spec.ms && spec.ms < 5000)) return;
+    if (cur.mk === 'stock' && (!spec.intraday || !stOpen(cur.native))) return; // 주식 일봉 이상은 장 마감 시각이 거래소마다 달라 표시하지 않고, 장이 닫혀 있으면 분·시간봉도 숨긴다
     const b = S.bars[n - 1], ha = prefs.type === 'heikin' && S.ha[n - 1], v = ha ? ha.close : b.close, y = this.series.priceToCoordinate(v);
     if (y == null) return;
     o.y = y + 17;
@@ -172,6 +173,11 @@ function renderBarClose() { // 시간 단위별 봉 마감까지 남은 시간 (
   const el = $('#bcList');
   if (!el || $('#tzPop').hidden) return;
   const now = nowSrv();
+  if (cur && cur.mk === 'stock') { // 주식은 정규장 마감·개장까지 남은 시간
+    const ss = stSession(cur.native);
+    el.innerHTML = `<div class="bc-row on"><span>${ss.open ? '정규장 마감까지' : ss.left != null ? '개장까지' : '정규장'}</span><b class="num">${ss.left != null ? fmtLeft(ss.left) : '마감'}</b></div>`;
+    return;
+  }
   el.innerHTML = BC_IVS.map(id => {
     const sp = parseIv(id);
     if (!sp) return '';

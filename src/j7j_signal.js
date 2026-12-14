@@ -230,6 +230,7 @@ function sgFire(s, res) {
 }
 async function sgTick() {
   if (EMBED || !cur || !cur.V) return;
+  if (cur.mk === 'stock') return; // 24시간 코인 시장 기준 규칙이라 주식은 계산하지 않는다
   if (prefs.tab !== 'sig' && !SG.alarm) return; // 신호 탭을 보거나 알림을 켰을 때만 받는다
   if (cur.sid !== SG.key) { Object.assign(SG, { key: cur.sid, F: {}, at: {}, res: null, prev: { 1: null, '-1': null }, err: null }); sgRender(); }
   if (SG.busy) return;
@@ -267,6 +268,7 @@ const SG_HELP = `<details class="sg-help"><summary>신호 글자 뜻</summary><d
 function sgRender() {
   if (prefs.tab !== 'sig') return;
   $('#sgAlarm').checked = SG.alarm;
+  if (cur && cur.mk === 'stock') { $('#sgMeta').textContent = '주식 종목은 계산하지 않아요'; $('#sgBody').innerHTML = '<p class="sg-note">신호 비서는 24시간 거래하는 코인(BTC 검증) 기준으로 만든 규칙이라 장 시간이 있는 주식에서는 계산하지 않아요. 코인 종목을 열면 다시 보여요.</p>'; return; }
   const r = SG.res;
   $('#sgMeta').textContent = SG.err ? `받기 실패 · ${SG.err}` : r ? `${cur.title} · ${sgHM(r.t)} 마감 기준` : '차트 10개 받는 중…';
   const note = '<p class="sg-note">참고용 정보입니다. 과거 BTC 검증(2019-12 ~ 2026-10, 재분석53)에서 세 단계가 모두 켜지는 알림은 하루 약 14번 울렸고, 알림 뒤 4시간 움직임은 무작위 시각과 같았습니다. 기대값이 확인된 매매 신호가 아닙니다.</p>';

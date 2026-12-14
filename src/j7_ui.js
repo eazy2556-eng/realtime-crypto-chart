@@ -522,16 +522,20 @@ async function loadTickers(vk) {
   const usd = q => STABLE.has(q) ? 1 : (px[q] || 0);
   TK[vk] = d.filter(x => x.c > 0).map(x => {
     const [base, quote] = V.split(x.native);
-    return { sid: sidOf(vk, x.native), native: x.native, base, quote, title: V.disp(x.native), last: x.c, pct: x.o ? (x.c - x.o) / x.o * 100 : 0, usd: (x.qv || 0) * usd(quote) };
+    const e = { sid: sidOf(vk, x.native), native: x.native, base, quote, title: V.disp(x.native), last: x.c, pct: x.o ? (x.c - x.o) / x.o * 100 : 0, usd: (x.qv || 0) * usd(quote) };
+    return V.mk === 'stock' ? Object.assign(e, { stk: true, keys: stKeys(x.native) }) : e; // 주식은 기호·코드·한글 이름으로 찾는다
   });
   TK[vk].at = Date.now();
   return TK[vk];
 }
+const SEARCH_PH = $('#searchInput').placeholder; // 코인 탭 안내 문구
 function buildVtabs() {
   const [ex, mk] = searchVk.split(':');
+  $('#searchInput').placeholder = mk === 'stock' ? (ex === 'kr' ? '삼성전자, 005930, 코스피, KODEX…' : 'AAPL, 테슬라, 엔비디아, S&P 500…') : SEARCH_PH;
   $('#vtabs').innerHTML = '<div class="seg" role="group" aria-label="거래소">' + Object.keys(EX_LABEL).map(e => `<button type="button" data-vex="${e}" aria-pressed="${e === ex}">${EX_LABEL[e]}</button>`).join('') + '</div>'
     + '<div class="seg" role="group" aria-label="시장">' + ['spot', 'perp'].map(m => `<button type="button" data-vmk="${m}" aria-pressed="${m === mk}">${MK_LABEL[m]}</button>`).join('') + '</div>'
-    + `<div class="seg" role="group" aria-label="계산 지수"><button type="button" data-vex="cap" data-vmk="dom" aria-pressed="${searchVk === 'cap:dom'}" title="시가총액 상위 125개 코인으로 계산한 도미넌스">도미넌스</button></div>`;
+    + `<div class="seg" role="group" aria-label="계산 지수"><button type="button" data-vex="cap" data-vmk="dom" aria-pressed="${searchVk === 'cap:dom'}" title="시가총액 상위 125개 코인으로 계산한 도미넌스">도미넌스</button></div>`
+    + '<div class="seg" role="group" aria-label="주식">' + [['us', '미국 주식'], ['kr', '한국 주식']].map(([m, l]) => `<button type="button" data-vex="${m}" data-vmk="stock" aria-pressed="${searchVk === m + ':stock'}" title="Yahoo Finance 시세 (장중 5초마다 갱신)">${l}</button>`).join('') + '</div>';
 }
 async function showVenueList() {
   buildVtabs(); buildQtabs();
@@ -600,7 +604,8 @@ function renderSearch() {
     if (searchQuote !== 'ALL' && t.quote !== searchQuote) continue;
     const key = (t.base + t.quote).replace(/\./g, ''); // 도미넌스(USDT.D)도 점 없이 찾는다
     let r;
-    if (!q) r = 1; else if (key === q || t.base === q) r = 0; else if (key.startsWith(q) || t.base.startsWith(q)) r = 1; else if (key.includes(q)) r = 2; else continue;
+    if (t.keys) { r = q ? Math.min(...t.keys.map(k => k === q ? 0 : k.startsWith(q) ? 1 : k.includes(q) ? 2 : 9)) : 1; if (r === 9) continue; }
+    else if (!q) r = 1; else if (key === q || t.base === q) r = 0; else if (key.startsWith(q) || t.base.startsWith(q)) r = 1; else if (key.includes(q)) r = 2; else continue;
     scored.push([r, t]);
   }
   scored.sort((a, b) => a[0] - b[0] || b[1].usd - a[1].usd);
@@ -608,17 +613,23 @@ function renderSearch() {
   // 거래소 목록 밖에서 더 찾는 줄: 나스닥·S&P(다른 거래소 종목도)와 도미넌스
   // 'top'은 맨 위, 'near'는 첫 결과 바로 아래 (BTC를 치고 Enter하면 그대로 BTC 종목이 열리게)
   if (searchVk === 'cap:dom') searchItems = searchItems.map(t => ({ sid: t.sid, dom: t.native, t }));
-  const extra = idxItems(q).concat(searchVk === 'cap:dom' ? [] : domItems(q));
+  const stk = VENUES[searchVk].mk === 'stock';
+  if (stk) { // 목록에 없는 종목은 Yahoo 검색 결과를 아래에 붙인다
+    stFind($('#searchInput').value);
+    const have = new Set(searchItems.map(t => t.sid));
+    if (ST_FIND.q === $('#searchInput').value.trim()) searchItems.push(...ST_FIND.items.filter(x => !have.has(x.sid)));
+  }
+  const extra = idxItems(q).concat(searchVk === 'cap:dom' || stk ? [] : domItems(q), stk ? [] : stItems(q));
   const exSids = new Set(extra.map(x => x.sid));
   searchItems = searchItems.filter(t => !exSids.has(t.sid));
   searchItems.splice(Math.min(1, searchItems.length), 0, ...extra.filter(x => x.at === 'near'));
   searchItems.unshift(...extra.filter(x => x.at === 'top'));
   const inWatch = new Set(prefs.watch), V = VENUES[searchVk];
-  $('#searchList').innerHTML = searchItems.map((t, i) => t.dom ? domRow(t, i, i === 0, inWatch) : t.idx ? idxRow(t, i, i === 0, inWatch) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
+  $('#searchList').innerHTML = searchItems.map((t, i) => t.dom ? domRow(t, i, i === 0, inWatch) : t.idx ? idxRow(t, i, i === 0, inWatch) : t.stk ? stRow(t, i, i === 0, inWatch) : `<li role="option" id="so${i}" class="s-row${i === 0 ? ' sel' : ''}" data-s="${esc(t.sid)}" aria-selected="${i === 0}">
     <span class="coin" style="--h:${hue(t.base)}">${esc(t.base.slice(0, 1))}</span>
     <span class="s-name"><span><b>${esc(t.base)}</b><small>/${esc(t.quote)}${V.mk === 'perp' ? ' 무기한' : ''}</small></span><span class="s-sub">${V.label}${searchMode === 'add' && inWatch.has(t.sid) ? ' · 관심 종목에 있음' : ''} · 거래대금 $${fvol(t.usd)}</span></span>
     <span class="s-last num">${fmt(t.last, autoPrec(t.last))}</span><span class="s-chg num ${t.pct >= 0 ? 'up' : 'down'}">${fpct(t.pct)}</span></li>`).join('')
-    || '<li class="empty">일치하는 종목이 없어요.</li>';
+    || `<li class="empty">${stk && ST_FIND.q !== $('#searchInput').value.trim() ? 'Yahoo에서 찾는 중…' : '일치하는 종목이 없어요.'}</li>`;
   $('#searchInput').setAttribute('aria-activedescendant', searchItems.length ? 'so0' : '');
   $('#searchList').scrollTop = 0;
 }
@@ -631,7 +642,7 @@ function moveSel(d) {
   $('#searchInput').setAttribute('aria-activedescendant', 'so' + searchSel);
 }
 const buildQtabs = () => {
-  const qs2 = searchVk === 'cap:dom' ? [] : VENUES[searchVk].mk === 'perp' ? ['ALL', 'USDT', 'USDC'] : QTABS; // 도미넌스는 견적 통화가 없다
+  const qs2 = searchVk === 'cap:dom' || VENUES[searchVk].mk === 'stock' ? [] : VENUES[searchVk].mk === 'perp' ? ['ALL', 'USDT', 'USDC'] : QTABS; // 도미넌스·주식은 견적 통화 탭이 없다
   if (!qs2.includes(searchQuote)) searchQuote = 'ALL';
   $('#qtabs').innerHTML = qs2.map(q => `<button type="button" data-q="${q}" aria-pressed="${q === searchQuote}">${q === 'ALL' ? '전체' : q}</button>`).join('');
 };
@@ -651,7 +662,8 @@ function closeSearch() {
   if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
 function choose(sid) {
-  const mode = searchMode;
+  const mode = searchMode, it = searchItems.find(x => x.sid === sid);
+  if (it && it.ysr) stRemember(it.native, it.name, it.exch); // Yahoo 검색으로 찾은 종목은 이름을 기억해 관심 종목·차트에 보여 준다
   closeSearch();
   const s = sidInfo(sid);
   if (!s) return;

@@ -3,7 +3,7 @@
 // 설정(지표·관심 종목·작도·수평선·화면 배치)을 압축해 링크 '#s=…' 또는 파일로 주고받는다.
 // '#' 뒤는 서버로 전송되지 않으므로 설정 내용이 GitHub에 남지 않는다.
 const PUBLIC_URL = 'https://eazy2556-eng.github.io/realtime-crypto-chart/binance-chart.html';
-const SYNC_KEY_RE = /^[A-Za-z0-9:._-]{1,60}$/;
+const SYNC_KEY_RE = /^[A-Za-z0-9:._^=-]{1,60}$/; // ^ = 주식 지수 기호 (us:stock:^GSPC)
 function collectBundle(noSave) {
   if (!noSave) savePrefs();
   const b = { v: 1, at: Date.now(), prefs: store.get('bc:prefs', prefs), dw: {}, hl: {} };

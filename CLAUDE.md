@@ -6,3 +6,4 @@
 - 새 조각 파일을 만들면 `src/build.sh`의 두 줄(차트 파일·검사 파일)에 같은 순서로 넣는다.
 - 빌드 전에 `git log`로 다른 세션이 올린 커밋이 있는지 보고, 있으면 그 변경이 `src/`에 들어 있는지 확인한다.
 - 커밋 메시지는 한국어로, 끝에 `Co-Authored-By` 줄을 단다. 배포는 GitHub Pages(main 브랜치).
+- 미국·한국 주식(`src/j5d_stock.js`)은 Yahoo 시세를 Cloudflare Worker(`proxy/worker.js`, stock-proxy.stock-proxy.workers.dev)로 받는다. Worker를 고치면 `npx wrangler deploy`로 다시 올린다. 이 PC에서는 서명 없는 esbuild.exe가 막히므로 npm overrides로 `esbuild-wasm`을 쓴다 (2026-12-15).
