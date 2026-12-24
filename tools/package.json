@@ -1,0 +1,9 @@
+{
+  "name": "market-board-feed",
+  "private": true,
+  "type": "module",
+  "description": "뉴스·일정 수집 스크립트가 영어 기사 번역에 쓰는 Claude SDK. 번역을 쓰지 않으면 설치하지 않아도 수집은 된다.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}
