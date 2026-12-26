@@ -1,9 +1,10 @@
 // ───────── 주식·지수 상세: 가격 · 범위 · 차트 · 장중 거래량 · 업종과 비교 · 같은 업종 종목 · 종목 정보 · 관련 뉴스 ─────────
-// 시세와 봉은 Yahoo Finance(주식 중계 서버 경유). 실시간이 아니라 장중 1분마다 새로 받는다
+// 봉은 Yahoo Finance(주식 중계 서버 경유)에서 장중 1분마다 새로 받고, 그 사이의 가격은 실시간 스트림(data-stock.js)이 고친다
 'use strict';
 const SV = { el: null, sym: '', iv: '1d', chart: null, series: null, vol: null, maS: {}, bars: [], meta: null, tapeI: 0 };
 // [봉 단위, 이름, 받아 올 기간]
 const SV_IVS = [['5m', '5분', '5d'], ['15m', '15분', '1mo'], ['60m', '1시간', '3mo'], ['1d', '일', '2y'], ['1wk', '주', '10y']];
+const SV_MS = { '5m': 5 * MIN, '15m': 15 * MIN, '60m': HOUR, '1d': 20 * HOUR, '1wk': 7 * DAY }; // 봉 하나가 맡는 시간 (일봉은 장 시작 시각부터라 하루보다 짧게 잡는다)
 const svVol = v => !isN(v) || v <= 0 ? '—' : fmtKrw(v) + ((Stk.info(SV.sym) || {}).idx ? '' : '주'); // 지수의 거래량은 단위가 제각각이라 숫자만
 const StockView = {
   name: 'stock',
@@ -17,12 +18,12 @@ const StockView = {
       + `<div class="two" style="margin-top:18px"><div class="stack">`
       + `<div class="card w"><h3>차트<span class="sp"></span><span class="seg" id="svIv" role="group" aria-label="봉 단위">${SV_IVS.map(([k, l]) => `<button type="button" data-act="iv" data-v="${k}">${l}</button>`).join('')}</span></h3>`
       + `<div style="display:flex;gap:6px;align-items:center;margin:-2px 0 8px;flex-wrap:wrap"><span id="svMa" style="display:flex;gap:6px">${[20, 60, 120].map(n => `<button type="button" class="chip" style="height:26px;padding:0 10px;font-size:12px" data-act="ma" data-v="${n}">MA${n}</button>`).join('')}</span><span class="sub num" id="svOhlc" style="font-size:12px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>`
-      + (sid ? `<button type="button" class="btn sm primary" data-chart="${esc(sid)}" title="${e && e.idx ? '이 지수를 따라가는 선물을 내 차트에서 열어요' : '내 차트에서 열기'}">${icon('chart', 14)}내 차트로 보기</button>` : '') + `</div><div class="mini-chart" id="svChart"></div></div>`
+      + (sid ? `<button type="button" class="btn sm primary" data-chart="${esc(sid)}" title="${/:stock:/.test(sid) ? '내 지표·작도가 있는 내 차트에서 열어요' : '이 지수를 따라가는 선물을 내 차트에서 열어요'}">${icon('chart', 14)}내 차트로 보기</button>` : '') + `</div><div class="mini-chart" id="svChart"></div></div>`
       + `<div class="card w" id="svVol"><h3>장중 거래량<small>최근 거래일 누적 · 지난 20거래일 같은 시각 평균과 비교</small></h3><div class="spin"></div></div>`
       + `<div class="card w" id="svNews"></div></div><div class="stack">`
       + `<div class="card w" id="svCmp"></div><div class="card w" id="svPeers" hidden></div><div class="card w" id="svInfo"></div></div></div>`;
     const quotes = () => { this.head(); this.cmp(); this.peers(); };
-    this.offs = [bus.on('stk', quotes), bus.on('mkt:idx', quotes), bus.on('news:derived', () => { this.news(); this.tape(); }), bus.on('watch', () => this.head()), bus.on('theme', () => this.buildChart())];
+    this.offs = [bus.on('stk', quotes), bus.on('mkt:idx', quotes), bus.on('stk:live', () => this.liveBar()), bus.on('stk:conn', () => this.head()), bus.on('news:derived', () => { this.news(); this.tape(); }), bus.on('watch', () => this.head()), bus.on('theme', () => this.buildChart())];
     el.addEventListener('click', this.click = ev => this.onClick(ev));
     this.timers = [setInterval(() => { if (!document.hidden && this.isLive()) { this.loadBars(true); if (!this.inList()) Stk.loadSyms([sym]); } }, 60000), setInterval(() => { SV.tapeI++; this.tape(); }, 6000)];
     this.tape(); this.head(); this.news(); this.cmp(); this.peers(); this.info(); this.buildChart(); this.loadVol();
@@ -38,7 +39,7 @@ const StockView = {
   quote() { // 지금 값·전일 종가: 주기적으로 받는 시세가 있으면 그것, 없으면 차트와 같이 온 정보
     const q = Stk.get(SV.sym), m = SV.meta;
     const px = q ? q.p : m ? m.regularMarketPrice : NaN, prev = q && isN(q.prev) ? q.prev : m && isN(m.previousClose) ? m.previousClose : NaN;
-    return { px, prev, ch: isN(px) && isN(prev) && prev ? (px / prev - 1) * 100 : NaN, t: q ? q.t : m && m.regularMarketTime ? m.regularMarketTime * 1000 : 0, sp: q ? q.sp : null };
+    return { px, prev, ch: isN(px) && isN(prev) && prev ? (px / prev - 1) * 100 : NaN, t: q ? q.lt || q.t : m && m.regularMarketTime ? m.regularMarketTime * 1000 : 0, sp: q ? q.sp : null };
   },
   head() {
     const b = $('#svHead', SV.el), sym = SV.sym, id = 's:' + sym, e = Stk.info(sym) || {}, m = SV.meta, Q = this.quote();
@@ -50,7 +51,7 @@ const StockView = {
     b.innerHTML = `${UI.coinIcon(id, 'lg')}<div class="t"><div class="meta"><span>${esc(Stk.exName(sym))}</span>${!e.idx && SECTORS[e.sec] ? `<span class="tag">${esc(SECTORS[e.sec])}</span>` : ''}${m && m.instrumentType === 'ETF' && !e.etf ? '<span class="tag">ETF</span>' : ''}</div>`
       + `<h1>${esc(Stk.name(sym))}<small>${esc(Stk.code(sym))}</small>${UI.heart(id)}</h1><div class="p"><b class="num" data-f="px" data-sym="${esc(id)}">${Stk.fmt(sym, Q.px)}</b><span class="num ${cls(Q.ch)}" data-f="pct" data-sym="${esc(id)}">${fmtPct(Q.ch)}</span>`
       + (isN(diff) && sym !== '^TNX' ? `<small class="num ${cls(diff)}" style="font-size:13px;font-weight:400">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Stk.fmt(sym, Math.abs(diff)).replace(/(\.\d\d)\d+$/, '$1')}</small>` : '') + `</div>`
-      + `<div class="meta" style="margin-top:4px">${Q.t ? fullTime(Q.t) + ' 기준 · ' : ''}Yahoo 시세 (15~20분 늦을 수 있어요)</div></div>`
+      + `<div class="meta" style="margin-top:4px">${Q.t ? fullTime(Q.t) + ' 기준 · ' : ''}${esc(Stk.delayText(sym))}</div></div>`
       + `<dl class="stat-grid"><dt>1일 범위</dt><dd>${rng(dl, dh, Q.px)}</dd><dt>거래량</dt><dd class="num">${m ? svVol(m.regularMarketVolume) : '—'}</dd>`
       + `<dt>52주 범위</dt><dd>${m ? rng(m.fiftyTwoWeekLow, m.fiftyTwoWeekHigh, Q.px) : '—'}</dd><dt>전일 종가</dt><dd class="num">${Stk.fmt(sym, Q.prev)}</dd></dl>`;
   },
@@ -73,11 +74,21 @@ const StockView = {
     SV.series = SV.chart.addCandlestickSeries({ upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, priceFormat: kr ? { type: 'price', precision: 0, minMove: 1 } : { type: 'price', precision: 2, minMove: 0.01 } });
     SV.maS = {};
     for (const n of CV.ma) SV.maS[n] = SV.chart.addLineSeries({ color: MA_COL[n], lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    SV.chart.subscribeCrosshairMove(p => { const d = p && p.seriesData && p.seriesData.get(SV.series); this.ohlc(d && d.open !== undefined ? { o: d.open, h: d.high, l: d.low, c: d.close } : null); });
+    SV.chart.subscribeCrosshairMove(p => { const d = p && p.seriesData && p.seriesData.get(SV.series); SV.hover = !!(d && d.open !== undefined); this.ohlc(SV.hover ? { o: d.open, h: d.high, l: d.low, c: d.close } : null); });
     this.ro && this.ro.disconnect();
     this.ro = new ResizeObserver(() => { if (SV.chart && box.clientWidth) SV.chart.applyOptions({ width: box.clientWidth, height: box.clientHeight }); });
     this.ro.observe(box);
     if (SV.bars.length) this.setBars(true); else this.loadBars();
+  },
+  // 스트림으로 온 가격을 마지막 봉에 반영한다. 다음 봉 차례로 넘어갔으면 봉을 새로 받는다 (15초에 한 번까지)
+  liveBar() {
+    const q = Stk.get(SV.sym), b = SV.bars[SV.bars.length - 1];
+    if (!q || !q.lt || !b || !SV.series || q.lt < b.t) return;
+    if (q.lt >= b.t + SV_MS[SV.iv]) { if (Date.now() - (SV.liveAt || 0) > 15000) { SV.liveAt = Date.now(); this.loadBars(true); } return; }
+    if (q.p === b.c) return;
+    b.c = q.p; if (q.p > b.h) b.h = q.p; if (q.p < b.l) b.l = q.p;
+    SV.series.update({ time: ltSec(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+    if (!SV.hover) this.ohlc();
   },
   ohlc(b) {
     const el = $('#svOhlc', SV.el); if (!el) return;
@@ -90,6 +101,7 @@ const StockView = {
     const sym = SV.sym, iv = SV.iv, range = SV_IVS.find(x => x[0] === iv)[2];
     try {
       const d = await Stk.chart(sym, range, iv);
+      d.bars = await Stk.krBars(sym, iv, d.bars); // 한국 종목은 오늘 봉을 실시간 값으로 덮는다
       if (!SV.el || SV.sym !== sym || SV.iv !== iv) return;
       const first = !SV.meta;
       SV.bars = d.bars; SV.meta = d.meta;
@@ -115,6 +127,7 @@ const StockView = {
     const sym = SV.sym, box = $('#svVol', SV.el);
     try {
       const d = await Stk.chart(sym, '1mo', '60m');
+      d.bars = await Stk.krBars(sym, '60m', d.bars);
       if (SV.sym !== sym || !SV.el) return;
       const off = (d.meta.gmtoffset || 0) * 1000, days = new Map();
       for (const b of d.bars) { const k = Math.floor((b.t + off) / DAY), a = days.get(k) || days.set(k, []).get(k); a.push(b); }
@@ -177,7 +190,7 @@ const StockView = {
       + `<dt>52주 최고</dt><dd class="num">${Stk.fmt(sym, m.fiftyTwoWeekHigh)}${far(m.fiftyTwoWeekHigh)}</dd><dt>52주 최저</dt><dd class="num">${Stk.fmt(sym, m.fiftyTwoWeekLow)}${far(m.fiftyTwoWeekLow)}</dd>`
       + `<dt>전일 종가</dt><dd class="num">${Stk.fmt(sym, Q.prev)}</dd>` + (m.regularMarketVolume > 0 ? `<dt>거래량</dt><dd class="num">${svVol(m.regularMarketVolume)}</dd>` : '')
       + (m.longName ? `<dt>영문 이름</dt><dd style="white-space:normal;max-width:220px">${esc(m.longName)}</dd>` : '') + (year > 1900 ? `<dt>시세 자료 시작</dt><dd class="num">${year}년</dd>` : '') + `</dl>`
-      + `<p class="muted" style="font-size:12px;margin-top:10px">52주 최고·최저 옆의 숫자는 지금 값이 그보다 얼마나 떨어져 있는지예요. 시세는 Yahoo Finance 기준이라 15~20분 늦을 수 있어요.</p>`;
+      + `<p class="muted" style="font-size:12px;margin-top:10px">52주 최고·최저 옆의 숫자는 지금 값이 그보다 얼마나 떨어져 있는지예요. ${esc(Stk.delayText(sym))}.</p>`;
   },
   news() {
     const box = $('#svNews', SV.el), sym = SV.sym, e = Stk.info(sym) || {};

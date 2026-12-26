@@ -404,7 +404,7 @@ function renderTrades() {
   let h = '';
   for (const t of S.trades.slice(0, 40)) {
     const d = zDate(t.T);
-    h += `<div class="t-row"><span class="${t.sell ? 'down' : 'up'}">${fp(t.p)}</span><span>${fmt(t.q, S.qtyPrec)}</span><span class="muted">${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}</span></div>`;
+    h += `<div class="t-row"><span class="${t.sell ? 'down' : 'up'}">${fp(t.p)}</span><span>${t.q ? fmt(t.q, S.qtyPrec) : ''}</span><span class="muted">${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}</span></div>`;
   }
   $('#tradeList').innerHTML = h || '<div class="empty">체결 내역을 기다리는 중…</div>';
 }

@@ -232,9 +232,9 @@ function drawConn() {
   const ok = Mkt.wsOk, n = News.status, el = $('#conn');
   el.dataset.st = !ok ? 'wait' : n === 'error' ? 'err' : 'ok';
   $('#connText').textContent = !ok ? '시세 연결 중…' : n === 'error' ? '뉴스 연결 안 됨' : n === 'stale' ? '시세 실시간 · 뉴스 지연' : '실시간';
-  el.title = `코인 시세: 바이낸스 ${ok ? '실시간 연결' : '연결 중'}\n주식 시세: ${!MB.CONFIG.relay ? '꺼짐' : Stk.at.us || Stk.at.kr ? 'Yahoo · ' + ago(Math.max(Stk.at.us, Stk.at.kr)) + ' 받음 (지연 시세)' : Stk.err ? '연결 안 됨' : '받는 중'}\n뉴스: ${News.at ? '수집 ' + ago(News.at) : '받는 중'}${News.directAt ? ' · 직접 받기 ' + ago(News.directAt) : ''}`;
+  el.title = `코인 시세: 바이낸스 ${ok ? '실시간 연결' : '연결 중'}\n주식 시세: ${!MB.CONFIG.relay ? '꺼짐' : Stk.at.us || Stk.at.kr ? (Stk.live.ok ? `Yahoo 실시간 연결 (미국 주식은 2~3초 늦음) · 한국 주식은 ${Stk.krLive() ? '네이버 금융 실시간' : '장중에 네이버 금융 실시간'}` : 'Yahoo · ' + ago(Math.max(Stk.at.us, Stk.at.kr)) + ' 받음 (실시간 연결이 끊겨 1분마다 받는 중)') : Stk.err ? '연결 안 됨' : '받는 중'}\n뉴스: ${News.at ? '수집 ' + ago(News.at) : '받는 중'}${News.directAt ? ' · 직접 받기 ' + ago(News.directAt) : ''}`;
 }
-bus.on('mkt:conn', drawConn); bus.on('news:status', drawConn); bus.on('stk', drawConn);
+bus.on('mkt:conn', drawConn); bus.on('news:status', drawConn); bus.on('stk', drawConn); bus.on('stk:conn', drawConn);
 // 창이 좁아지면(휴대폰 폭) 넓을 때 열어 둔 패널이 화면을 다 덮지 않게 접고, 다시 넓어지면 되돌린다
 window.addEventListener('resize', debounce(() => {
   if (isNarrow()) { if (Panel.open && !Panel.narrowOpen) closePanel(true); }

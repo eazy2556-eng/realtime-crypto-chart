@@ -112,15 +112,16 @@ async function loadIdx() {
   if (!relay) return;
   try {
     const d = await getJson(`${relay}/v8/finance/spark?symbols=${encodeURIComponent(IDX.map(x => x[0]).join(','))}&range=1d&interval=5m`, 15000);
+    const keep = (sym, q) => MB.Stk && MB.Stk.merge ? MB.Stk.merge(sym, q) : q; // 방금 실시간 스트림으로 온 가격은 그대로 둔다
     for (const [sym] of IDX) {
       const x = d[sym];
       if (!x || !Array.isArray(x.close)) continue;
       const cl = x.close.filter(isN), prev = isN(x.chartPreviousClose) ? x.chartPreviousClose : x.previousClose;
       if (!cl.length) { // 장이 막 열려 아직 봉이 없을 때: 전일 종가를 지금 값으로
-        if (isN(prev)) { Mkt.idx[sym] = { p: prev, prev, ch: 0, sp: [], t: Date.now() }; if (MB.Stk) MB.Stk.q.set(sym, Mkt.idx[sym]); }
+        if (isN(prev)) { Mkt.idx[sym] = keep(sym, { p: prev, prev, ch: 0, sp: [], t: 0 }); if (MB.Stk) MB.Stk.q.set(sym, Mkt.idx[sym]); }
         continue;
       }
-      Mkt.idx[sym] = { p: cl[cl.length - 1], prev, ch: isN(prev) && prev ? (cl[cl.length - 1] / prev - 1) * 100 : NaN, sp: cl, t: x.timestamp ? x.timestamp[x.timestamp.length - 1] * 1000 : Date.now() };
+      Mkt.idx[sym] = keep(sym, { p: cl[cl.length - 1], prev, ch: isN(prev) && prev ? (cl[cl.length - 1] / prev - 1) * 100 : NaN, sp: cl, t: x.timestamp ? x.timestamp[x.timestamp.length - 1] * 1000 : 0 });
       if (MB.Stk) MB.Stk.q.set(sym, Mkt.idx[sym]); // 지수도 종목처럼 찾고 상세 화면을 열 수 있게 같은 곳에 둔다
     }
     Mkt.idxAt = Date.now(); Mkt.idxErr = '';

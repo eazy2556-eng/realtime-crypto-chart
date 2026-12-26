@@ -1,7 +1,7 @@
 # 실시간 코인 차트
 
 바이낸스 · 비트겟 · OKX · 게이트의 현물과 USDT 무기한 선물, 직접 계산한 도미넌스, 그리고 미국·한국 주식을 트레이딩뷰처럼 보는 웹 페이지입니다.
-코인은 서버 없이 브라우저가 각 거래소의 공개 시세 API에 직접 연결합니다. 주식 시세만 Yahoo Finance를 Cloudflare Worker 중계 서버(`proxy/`)로 거쳐 받습니다. API 키나 로그인은 쓰지 않습니다.
+코인은 서버 없이 브라우저가 각 거래소의 공개 시세 API에 직접 연결합니다. 주식은 가격을 Yahoo Finance 실시간 스트림에 바로 연결해 받고, 봉·거래량은 Cloudflare Worker 중계 서버(`proxy/`)로 거쳐 받습니다 (미국 주식은 체결 뒤 2~3초). 한국 주식은 Yahoo가 20분 늦게 줘서, 지금 값과 오늘 분봉을 네이버 금융에서 받아 덮습니다 (중계 서버 경유, 장중 3초마다. 정규장 09:00~15:30만). API 키나 로그인은 쓰지 않습니다.
 
 - 열기: `binance-chart.html` (웹에서는 이 저장소의 GitHub Pages 주소)
 - 지표·작도·관심 종목 설정은 기기마다 브라우저에 저장됩니다. 상단 "설정 옮기기"로 다른 기기에 링크·QR·파일로 옮길 수 있습니다.
@@ -38,4 +38,4 @@
 bash src/build.sh src binance-chart.html /tmp/bc_check.js && node --check /tmp/bc_check.js
 ```
 
-주식 중계 서버는 `proxy/worker.js`(Cloudflare Worker, 주소 `https://stock-proxy.stock-proxy.workers.dev`)입니다. Yahoo 차트·여러 종목 시세·검색 주소만 받아 주고, 이 사이트와 내 컴퓨터(localhost, 파일로 연 차트)에서만 읽을 수 있게 합니다. 고친 뒤에는 `proxy/`에서 `npx wrangler deploy`로 다시 올립니다 (무료 요금제: 하루 10만 번 요청).
+주식 중계 서버는 `proxy/worker.js`(Cloudflare Worker, 주소 `https://stock-proxy.stock-proxy.workers.dev`)입니다. Yahoo 차트·여러 종목 시세·검색 주소와 한국 주식 실시간 값(네이버 금융의 지금 값 `kr/quote`·분봉 `kr/min`, 필요한 숫자만 추려서)만 받아 주고, 이 사이트와 내 컴퓨터(localhost, 파일로 연 차트)에서만 읽을 수 있게 합니다. 고친 뒤에는 `proxy/`에서 `npx wrangler deploy`로 다시 올립니다 (무료 요금제: 하루 10만 번 요청).

@@ -51,7 +51,7 @@ function fngColor(v) { return v < 25 ? '#e5484d' : v < 45 ? '#f08c3a' : v < 55 ?
 UI.idxCard = function (sym, name, mini) {
   const x = Mkt.idx[sym];
   // 큰 화면용 칸은 이름을 윗줄에 통으로 쓰고 값·등락률을 아랫줄에 둔다 (칸이 좁아도 이름이 잘리지 않게)
-  return `<div role="button" tabindex="0" data-coin="s:${esc(sym)}" title="${esc(name)} 자세히 보기" class="${mini ? 'p-row' : 'idx-card ix'} card">${x ? spark(x.sp, mini ? 56 : 60, mini ? 26 : 30, x.prev) : spark([], mini ? 56 : 60, mini ? 26 : 30)}<span class="nm"><b>${esc(name)}</b>${mini ? `<small>${esc(Stk.code(sym))}</small>` : ''}</span><span class="v"><b class="num">${x ? Stk.fmt(sym, x.p) : '—'}</b><small class="num ${cls(x && x.ch)}">${x ? fmtPct(x.ch) : ''}</small></span></div>`;
+  return `<div role="button" tabindex="0" data-coin="s:${esc(sym)}" title="${esc(name)} 자세히 보기" class="${mini ? 'p-row' : 'idx-card ix'} card">${x ? spark(x.sp, mini ? 56 : 60, mini ? 26 : 30, x.prev) : spark([], mini ? 56 : 60, mini ? 26 : 30)}<span class="nm"><b>${esc(name)}</b>${mini ? `<small>${esc(Stk.code(sym))}</small>` : ''}</span><span class="v"><b class="num" data-f="px" data-sym="s:${esc(sym)}">${x ? Stk.fmt(sym, x.p) : '—'}</b><small class="num ${cls(x && x.ch)}" data-f="pct" data-sym="s:${esc(sym)}">${x ? fmtPct(x.ch) : ''}</small></span></div>`;
 };
 function macroCards() {
   const g = Mkt.global, f = Mkt.fng, k = Mkt.kimchi, d = MV.deriv, out = [];
@@ -169,7 +169,7 @@ UI.sessions = function () {
   const s = Mkt.sessions(), one = (n, x) => `<span data-st="${x.st}"><i></i><b>${n} ${x.label}</b>${x.range ? `<span class="num">${x.range}</span>` : ''}</span>`;
   return `<div class="sessions card">${one('한국', s.kr)}${one('미국', s.us)}<span data-st="open"><i></i><b>코인</b>24시간</span></div>`;
 };
-const stkNote = mk => Stk.at[mk] ? `Yahoo 시세 · ${hhmm(Stk.at[mk])} 기준 · 15~20분 늦을 수 있어요` : Stk.err ? '주식 시세 서버에 연결하지 못했어요' : '불러오는 중…';
+const stkNote = mk => Stk.at[mk] ? (mk === 'kr' ? (Stk.krLive() ? '네이버 금융 실시간 시세 (5초마다)' : '장중에는 네이버 금융 실시간 시세 · 지금은 Yahoo 값') : `Yahoo 시세 · ${Stk.live.ok ? '실시간 (2~3초 늦음)' : hhmm(Stk.at[mk]) + ' 기준'}`) : Stk.err ? '주식 시세 서버에 연결하지 못했어요' : '불러오는 중…';
 const MarketView = {
   name: 'market',
   mount(el) {
@@ -181,10 +181,13 @@ const MarketView = {
       + `<div class="tabs mk-tabs" id="mvMk" role="tablist" aria-label="시장 고르기"></div><div id="mvBody"></div>`;
     this.offs = [bus.on('mkt:macro', () => this.macro()), bus.on('mkt:idx', () => { this.idx(); this.sess(); }), bus.on('mkt:cg', () => { if (MV.mk === 'coin') { this.heat(); this.rank(); } }), bus.on('watch', () => this.watch()),
       bus.on('mkt:syms', () => { this.watch(); if (MV.mk === 'coin') { this.rank(); this.heat(); } }), bus.on('stk', () => { this.watch(); if (MV.mk !== 'coin') { this.heat(); this.sectors(); this.rank(); } }),
-      bus.on('news:derived', () => this.tape()), bus.on('cal', () => this.sess())];
+      bus.on('news:derived', () => this.tape()), bus.on('cal', () => this.sess()),
+      bus.on('stk:conn', () => { if (MV.mk !== 'coin') { this.heat(); this.rank(); } })]; // 실시간 연결이 바뀌면 시세 안내 문구도 고친다
     el.addEventListener('click', this.click = e => this.onClick(e));
     this.ro = new ResizeObserver(debounce(() => this.heat(), 150));
-    this.timers = [setInterval(() => { if (!document.hidden && MV.mk === 'coin') { this.rank(); this.heat(); } }, 15000), setInterval(() => { MV.tapeI++; this.tape(); }, 6000), setInterval(() => this.sess(), 60000)];
+    this.timers = [setInterval(() => { if (!document.hidden && MV.mk === 'coin') { this.rank(); this.heat(); } }, 15000),
+      setInterval(() => { if (document.hidden || !Stk.live.dirty) return; Stk.live.dirty = false; this.watch(); if (MV.mk !== 'coin') { this.heat(); this.sectors(); this.rank(); } }, 15000), // 스트림으로 가격이 바뀌었으면 색·순위도 따라가게
+      setInterval(() => { MV.tapeI++; this.tape(); }, 6000), setInterval(() => this.sess(), 60000)];
     this.tape(); this.sess(); this.idx(); this.watch(); this.body(); this.loadDeriv();
   },
   unmount() { for (const f of this.offs || []) f(); for (const t of this.timers || []) clearInterval(t); this.ro && this.ro.disconnect(); MV.el && MV.el.removeEventListener('click', this.click); MV.el = null; UI.closePop(); },
@@ -197,7 +200,7 @@ const MarketView = {
     if (!b) return;
     const has = Object.keys(Mkt.idx).length > 0;
     $('#mvIdxSec', MV.el).hidden = !MB.CONFIG.relay;
-    $('#mvIdxNote', MV.el).textContent = has ? `Yahoo 시세 · ${hhmm(Mkt.idxAt)} 기준 · 15분쯤 늦을 수 있어요 · 누르면 자세히 보여요` : Mkt.idxErr ? '지수 시세 서버에 연결하지 못했어요' : '불러오는 중…';
+    $('#mvIdxNote', MV.el).textContent = has ? `한국 지수는 장중 실시간(네이버 금융) · 금·유가는 30분쯤 늦어요 · 누르면 자세히 보여요` : Mkt.idxErr ? '지수 시세 서버에 연결하지 못했어요' : '불러오는 중…';
     $('#mvIdxTabs', MV.el).innerHTML = Mkt.IDX_GROUPS.map(([k, l]) => `<button type="button" class="chip" data-act="idxG" data-v="${k}" aria-pressed="${MV.idxG === k}">${l}</button>`).join('');
     b.innerHTML = Mkt.IDX.filter(x => MV.idxG === 'all' || x[2] === MV.idxG).map(([sym, name]) => UI.idxCard(sym, name)).join('');
   },

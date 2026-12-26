@@ -15,7 +15,7 @@ UI.coinIcon = function (id, size) {
   const c = Mkt.cg.by.get(id), t = Mkt.trending.find(x => x.sym === id), img = (c && c.img) || (t && t.img);
   return `<span class="coin-ic ${size || ''}">${esc(id.slice(0, 2))}${img ? `<img src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>`;
 };
-// 기사에 붙는 종목 꼬리표: 이름 + 등락률 (코인은 실시간, 주식은 1분마다)
+// 기사에 붙는 종목 꼬리표: 이름 + 등락률 (코인·주식 모두 실시간으로 고친다)
 UI.coinTag = id => `<span class="tag" role="link" tabindex="0" data-coin="${esc(id)}"><b>${esc(MB.aName(id))}</b><span class="num ${cls(A.pct(id))}" data-f="pct" data-sym="${esc(id)}">${A.has(id) ? fmtPct(A.pct(id)) : ''}</span></span>`;
 UI.heart = id => `<span class="heart" role="button" tabindex="0" data-heart="${esc(id)}" aria-pressed="${User.isWatched(id)}" aria-label="${esc(MB.aName(id))} 관심 종목">${icon('heart', 17)}</span>`;
 UI.stars = imp => imp > 0 ? `<span class="stars" aria-label="중요도 ${imp}점">${'★'.repeat(imp)}<i>${'★'.repeat(3 - imp)}</i></span>` : '';
@@ -63,7 +63,7 @@ UI.pop = function (anchor, html, onClick, opts) {
   return st;
 };
 
-// 화면에 있는 [data-f] 칸의 가격·등락률을 고친다: 코인은 0.7초에 한 번(실시간), 주식·지수는 새 시세를 받았을 때
+// 화면에 있는 [data-f] 칸의 가격·등락률을 고친다: 코인은 0.7초에 한 번, 주식·지수는 스트림 값이 왔을 때 0.5초에 한 번과 새 시세를 받았을 때
 function paintLive() {
   for (const el of $$('[data-f]')) {
     const id = el.dataset.sym, f = el.dataset.f;
