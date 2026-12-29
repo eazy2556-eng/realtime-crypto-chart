@@ -410,8 +410,9 @@ function renderTrades() {
 }
 function renderBook() {
   const el = $('#bookList'), b = S.book;
-  if (cur && cur.mk === 'stock') { el.innerHTML = '<div class="empty">주식은 호가를 받지 않아요 (Yahoo 시세는 가격·거래량만 줘요).</div>'; return; }
-  if (!b || !b.asks || !b.bids || !b.asks.length || !b.bids.length) { el.innerHTML = '<div class="empty">호가를 기다리는 중…</div>'; return; }
+  const stk = cur && cur.mk === 'stock', krBk = stk && !!krCode(cur.native) && !stIdx(cur.native); // 한국 종목은 장중에 네이버 금융 호가(5단계)를 받는다
+  if (stk && !krBk) { el.innerHTML = '<div class="empty">미국 주식과 지수는 호가를 받지 않아요 (Yahoo 시세는 가격·거래량만 줘요).</div>'; return; }
+  if (!b || !b.asks || !b.bids || !b.asks.length || !b.bids.length) { el.innerHTML = `<div class="empty">${krBk ? '호가는 장중(평일 09:00~15:30)에 보여요 (네이버 금융, 매도·매수 5단계).' : '호가를 기다리는 중…'}</div>`; return; }
   const levels = Math.max(4, Math.min(20, Math.floor(((el.clientHeight || 380) - 40) / 2 / 19)));
   const asks = b.asks.slice(0, levels), bids = b.bids.slice(0, levels);
   let ca = 0, cb = 0;

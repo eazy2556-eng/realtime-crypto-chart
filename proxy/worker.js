@@ -9,6 +9,7 @@ const OTHER = new Set(['v8/finance/spark', 'v1/finance/search']);
 // ── 한국 주식 실시간 (네이버 금융) ──
 // 네이버 응답은 종목 하나에 2KB가 넘어서 그대로 넘기지 않고 필요한 숫자만 추려서 준다. 시각은 모두 한국 시간
 //   kr/quote?codes=005930,000660,KOSPI → { at, q: { '005930': [지금 값, 전일 종가, 시가, 고가, 저가, 거래량, 체결 시각(ms)], … } }  (한 번에 100개까지)
+//     &book=005930 을 붙이면 그 종목의 호가(매도·매수 5단계)를 같이 준다: book: { '005930': { a: [[값, 수량], …], b: […] } }  (둘 다 지금 값에 가까운 것부터. 못 받으면 빠진다)
 //   kr/min?code=005930&from=202612240900&to=202612241530 → { b: [[YYYYMMDDHHmm, 시가, 고가, 저가, 종가, 거래량], …] }  (하루 안에서만)
 // 지금 값은 시간외 거래까지 따라가므로 정규장 값만 쓰려면 받는 쪽이 체결 시각(09:00~15:30)으로 거른다
 const KR_CODE = /^[0-9][0-9A-Z]{5}$/, KR_IDX = new Set(['KOSPI', 'KOSDAQ', 'KPI200']), KR_TIME = /^20\d{10}$/;
@@ -19,9 +20,16 @@ async function nvJson(url) {
   if (!r.ok) throw new Error('네이버 응답 ' + r.status);
   return r.json();
 }
+async function krBook(code) { // 호가: 네이버는 매도·매수 모두 비싼 값부터 준다
+  const j = await nvJson(`https://m.stock.naver.com/api/stock/${code}/askingPrice`);
+  const side = list => (Array.isArray(list) ? list : []).map(x => [num(x.price), num(x.count)]).filter(x => x[0] != null && x[1] != null && x[1] > 0);
+  const a = side(j && (j.sellInfo || j.sellInfos)).sort((x, y) => x[0] - y[0]), b = side(j && (j.buyInfos || j.buyInfo)).sort((x, y) => y[0] - x[0]);
+  return a.length || b.length ? { a, b } : null;
+}
 async function krQuote(u) {
-  const codes = [...new Set((u.searchParams.get('codes') || '').split(',').filter(Boolean))];
-  if (!codes.length || codes.length > 100 || codes.some(c => !KR_CODE.test(c) && !KR_IDX.has(c))) return null;
+  const codes = [...new Set((u.searchParams.get('codes') || '').split(',').filter(Boolean))], bk = u.searchParams.get('book') || '';
+  if (!codes.length || codes.length > 100 || codes.some(c => !KR_CODE.test(c) && !KR_IDX.has(c)) || (bk && !KR_CODE.test(bk))) return null;
+  const book = bk ? krBook(bk).catch(() => null) : null; // 호가를 못 받아도 시세는 준다
   const stocks = codes.filter(c => !KR_IDX.has(c)), parts = [], q = {};
   for (let i = 0; i < stocks.length; i += 50) parts.push(['stock', stocks.slice(i, i + 50)]);
   if (stocks.length < codes.length) parts.push(['index', codes.filter(c => KR_IDX.has(c))]);
@@ -34,7 +42,9 @@ async function krQuote(u) {
       q[d.itemCode] = [p, ch == null ? null : +(p - sign * Math.abs(ch)).toFixed(2), num(d.openPriceRaw != null ? d.openPriceRaw : d.openPrice), num(d.highPriceRaw != null ? d.highPriceRaw : d.highPrice), num(d.lowPriceRaw != null ? d.lowPriceRaw : d.lowPrice), num(d.accumulatedTradingVolumeRaw), Number.isFinite(t) ? t : 0];
     }
   }));
-  return { at: Date.now(), q };
+  const out = { at: Date.now(), q }, bv = book && await book;
+  if (bv) out.book = { [bk]: bv };
+  return out;
 }
 async function krMin(u) {
   const code = u.searchParams.get('code') || '', from = u.searchParams.get('from') || '', to = u.searchParams.get('to') || '';

@@ -169,7 +169,7 @@ UI.sessions = function () {
   const s = Mkt.sessions(), one = (n, x) => `<span data-st="${x.st}"><i></i><b>${n} ${x.label}</b>${x.range ? `<span class="num">${x.range}</span>` : ''}</span>`;
   return `<div class="sessions card">${one('한국', s.kr)}${one('미국', s.us)}<span data-st="open"><i></i><b>코인</b>24시간</span></div>`;
 };
-const stkNote = mk => Stk.at[mk] ? (mk === 'kr' ? (Stk.krLive() ? '네이버 금융 실시간 시세 (5초마다)' : '장중에는 네이버 금융 실시간 시세 · 지금은 Yahoo 값') : `Yahoo 시세 · ${Stk.live.ok ? '실시간 (2~3초 늦음)' : hhmm(Stk.at[mk]) + ' 기준'}`) : Stk.err ? '주식 시세 서버에 연결하지 못했어요' : '불러오는 중…';
+const stkNote = mk => Stk.at[mk] ? (mk === 'kr' ? (Stk.krLive() ? '네이버 금융 실시간 시세 (1초마다)' : '장중에는 네이버 금융 실시간 시세 · 지금은 Yahoo 값') : `Yahoo 시세 · ${Stk.live.ok ? '실시간 (2~3초 늦음)' : hhmm(Stk.at[mk]) + ' 기준'}`) : Stk.err ? '주식 시세 서버에 연결하지 못했어요' : '불러오는 중…';
 const MarketView = {
   name: 'market',
   mount(el) {

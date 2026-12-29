@@ -146,6 +146,7 @@ function stTick(m, c, o) { // 시세: 전일 종가 대비, 오늘 고가·저�
 // ── 한국 주식 실시간 (네이버 금융) ──
 // Yahoo는 한국 시세를 20분 늦게 준다. 그래서 한국 종목은 지금 값과 오늘 분봉을 네이버 금융에서 받아(중계 서버의 kr/quote·kr/min) Yahoo 봉 위에 덮는다.
 // 어제까지의 봉은 Yahoo 그대로다. 정규장(09:00~15:30) 값만 쓰고 시간외 거래는 버린다. 네이버를 못 받으면 Yahoo 값(20분 늦음)으로 돈다
+// 차트에 띄운 종목은 호가(매도·매수 5단계)도 시세와 같은 요청에 실어 받는다 (kr/quote의 book. 지수는 호가가 없다)
 const KST = 9 * 36e5, KR_IDX_CODE = { '^KS11': 'KOSPI', '^KQ11': 'KOSDAQ', '^KS200': 'KPI200' };
 const krCode = s => KR_IDX_CODE[s] || (/^[0-9][0-9A-Z]{5}\.(KS|KQ)$/.test(s) ? s.slice(0, 6) : null); // 네이버 종목 코드 (못 받는 종목은 null)
 const krParts = ms => { const d = new Date(ms + KST); return { day: d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(), hm: d.getUTCHours() * 100 + d.getUTCMinutes(), wd: d.getUTCDay() }; }; // 한국 시간의 날짜·시각(HHmm)·요일
@@ -365,18 +366,23 @@ class StockFeed {
     if (prev && (prev.c !== c || nb || q)) WSM.onEvent({ vk, native: s, kind: 'trade', T: x.t, p: c, q, sell: c < prev.c, noNew: true });
   }
   // ── 한국 종목: 네이버에서 지금 값을 받는다 ──
-  // 장중에는 3초마다 시세(받을 종목 전부를 한 번에)를, 9초마다 차트에 띄운 종목의 분봉을 받는다. 평일 장 시간이 아니면 30초마다 시계만 본다
+  // 장중에는 1초마다 시세(받을 종목 전부와 차트 종목의 호가를 한 번에)를, 9초마다 차트에 띄운 종목의 분봉을 받는다. 창이 가려졌을 때는 60초마다, 평일 장 시간이 아니면 30초마다 시계만 본다
+  // (1초마다 = 한 사람이 장 내내 켜 두면 하루 2만 3천 번. 중계 서버의 무료 한도가 하루 10만 번이라 더 줄이지 않는다)
   krOn() { const now = Date.now(); return this.vk === 'kr:stock' && now - this.krOk < 90000 && krWindow(now) && this.krDay === krParts(now).day; } // 오늘 장이 열렸고 네이버 값이 들어오고 있나
   async krPoll() {
     if (this.vk !== 'kr:stock' || this.closed || this.krBusy) return;
     clearTimeout(this.krT);
     const codes = new Map();
-    for (const a of this.want.values()) { const c = krCode(a.native); if (c) codes.set(c, a.native); }
+    let bk = null; // 호가를 받을 종목: [네이버 코드, 기호]
+    for (const a of this.want.values()) { const c = krCode(a.native); if (!c) continue; codes.set(c, a.native); if (a.kind === 'book' && !KR_IDX_CODE[a.native]) bk = [c, a.native]; }
     let ok = true;
+    const began = Date.now();
     if (codes.size && krWindow(Date.now())) {
       this.krBusy = true;
       try {
-        const j = await stGet('kr/quote', { codes: [...new Set([...codes.keys(), 'KOSPI', 'KOSDAQ'])].join(',') }, 8000);
+        const p = { codes: [...new Set([...codes.keys(), 'KOSPI', 'KOSDAQ'])].join(',') };
+        if (bk) p.book = bk[0];
+        const j = await stGet('kr/quote', p, 8000);
         if (!j || !j.q) throw new Error((j && j.error) || '한국 시세를 받지 못했어요');
         const at = j.at || Date.now(), day = krParts(at).day;
         let newest = 0;
@@ -391,13 +397,15 @@ class StockFeed {
         if (this.krFresh || [...codes.values()].some(s => KR_DAY.get(s) === day)) this.krDay = day; // 오늘 장이 열렸다: 방금 체결이 있었거나 오늘 분봉을 받아 두었다 (휴장일에는 둘 다 없다)
         if (this.krDay === day) {
           if (!this.live) { this.live = true; WSM.status(this, 'live'); }
+          const bv = bk && j.book && j.book[bk[0]];
+          if (bv && this.krFresh && krInSession(at, bk[1]) && this.want.has(JSON.stringify({ kind: 'book', native: bk[1] }))) WSM.onEvent({ vk: this.vk, native: bk[1], kind: 'book', asks: bv.a, bids: bv.b }); // 정규장 호가만 (그사이 다른 종목으로 바꿨으면 버린다)
           await this.krBars(j.q);
         }
       } catch (e) { ok = false; if (!this.krFails++) console.warn(e); }
       this.krBusy = false;
     }
     if (this.closed) return;
-    this.krT = setTimeout(() => this.krPoll(), !krWindow(Date.now()) ? 30000 : !ok ? Math.min(300000, 15000 * Math.pow(2, this.krFails - 1)) : document.hidden ? 60000 : this.krFresh ? 3000 : this.krDay === krParts(Date.now()).day ? 5000 : krParts(Date.now()).hm < 910 ? 20000 : 300000); // 마감 동시호가처럼 체결이 잠깐 없을 때는 5초, 휴장일(오늘 체결이 없음)에는 5분
+    this.krT = setTimeout(() => this.krPoll(), !krWindow(Date.now()) ? 30000 : !ok ? Math.min(300000, 15000 * Math.pow(2, this.krFails - 1)) : document.hidden ? 60000 : this.krFresh ? Math.max(250, 1000 - (Date.now() - began)) : this.krDay === krParts(Date.now()).day ? 5000 : krParts(Date.now()).hm < 910 ? 20000 : 300000); // 체결이 이어지는 동안은 1초(받는 데 걸린 시간은 뺀다), 마감 동시호가처럼 체결이 잠깐 없을 때는 5초, 휴장일(오늘 체결이 없음)에는 5분
   }
   // 차트에 띄운 종목의 봉: 분·시간봉은 네이버 1분봉을 묶고(지난 칸과 지금 칸, 9초마다), 일봉은 시세에 같이 온 시가·고가·저가·거래량으로 만든다
   async krBars(q) {

@@ -1,7 +1,7 @@
 // ───────── 주식 시세 (미국·한국): Yahoo Finance를 주식 중계 서버(Cloudflare Worker)로 받아 온다 ─────────
 // 전일 종가·스파크라인은 장중 1분마다, 장 밖에서는 15분마다 새로 받는다. 한 번에 20종목씩 (Yahoo spark 제한)
 // 그 사이의 가격은 Yahoo 실시간 스트림(웹소켓)이 체결될 때마다 고친다 (맨 아래)
-// 한국 종목·지수는 Yahoo가 20분 늦게 줘서, 장중의 지금 값은 네이버 금융에서 5초마다 받는다 (맨 아래 '한국 주식 실시간')
+// 한국 종목·지수는 Yahoo가 20분 늦게 줘서, 장중의 지금 값은 네이버 금융에서 1초마다 받는다 (맨 아래 '한국 주식 실시간')
 'use strict';
 const Stk = MB.Stk = { list: [], by: new Map(), q: new Map(), meta: new Map(), at: { us: 0, kr: 0 }, err: '', busy: { us: false, kr: false }, extra: store.get('stkExtra', {}) };
 Stk.mkOf = sym => /\.(KS|KQ)$/.test(sym) || /^\^K[SQ]/.test(sym) ? 'kr' : 'us';
@@ -235,7 +235,7 @@ function liveStop() { clearTimeout(LIVE.timer); const ws = LIVE.ws; LIVE.ws = nu
 
 // ───────── 한국 주식 실시간 (네이버 금융) ─────────
 // Yahoo는 한국 시세를 20분 늦게 준다. 그래서 한국 종목·지수의 지금 값은 네이버 금융에서 받는다 (주식 중계 서버의 kr/quote. 한 번에 100종목).
-// 평일 장 시간에 5초마다 받아 위의 실시간 값과 같은 길(liveTick)로 넣는다. 오늘 정규장(09:00~15:30) 체결만 쓰고 시간외 값은 버린다.
+// 평일 장 시간에, 화면이 보이는 동안 1초마다 받아 위의 실시간 값과 같은 길(liveTick)로 넣는다 (가려 둔 화면에서는 받지 않는다. 중계 서버의 하루 요청 한도를 아낀다). 오늘 정규장(09:00~15:30) 체결만 쓰고 시간외 값은 버린다.
 // 네이버를 못 받으면 Yahoo 값(20분 지연)으로 돈다. 차트 앱의 주식 차트(src/j5d_stock.js)와 같은 방식이다
 const KR = Stk.kr = { ok: 0, day: 0, fresh: false, fails: 0, timer: null, busy: false };
 const KR_NV_IDX = { '^KS11': 'KOSPI', '^KQ11': 'KOSDAQ', '^KS200': 'KPI200' }, KST = 9 * HOUR;
@@ -251,7 +251,7 @@ async function krPoll() {
   clearTimeout(KR.timer);
   if (KR.busy) return;
   let ok = true;
-  const was = Stk.krLive();
+  const was = Stk.krLive(), began = Date.now();
   if (!document.hidden && relayOk() && krWindow(Date.now())) {
     KR.busy = true;
     try {
@@ -283,7 +283,7 @@ async function krPoll() {
   }
   if (was !== Stk.krLive()) bus.emit('stk:conn');
   const now = Date.now(), today = KR.day === krParts(now).day;
-  KR.timer = setTimeout(krPoll, !krWindow(now) || document.hidden ? 30000 : !ok ? Math.min(5 * MIN, 15000 * 2 ** (KR.fails - 1)) : KR.fresh || today ? 5000 : krParts(now).hm < 910 ? 20000 : 5 * MIN); // 휴장일(오늘 체결이 없음)에는 5분마다
+  KR.timer = setTimeout(krPoll, !krWindow(now) || document.hidden ? 30000 : !ok ? Math.min(5 * MIN, 15000 * 2 ** (KR.fails - 1)) : KR.fresh ? Math.max(250, 1000 - (now - began)) : today ? 5000 : krParts(now).hm < 910 ? 20000 : 5 * MIN); // 체결이 이어지는 동안은 1초마다(받는 데 걸린 시간은 뺀다), 마감 동시호가처럼 잠깐 조용할 때는 5초, 휴장일(오늘 체결이 없음)에는 5분마다
 }
 // 한국 종목 차트: 오늘 봉을 네이버 1분봉으로 덮는다 (Yahoo 봉은 20분 늦고 15시 이후가 없다). 5분·15분·1시간 봉은 오늘 것을 통째로, 일봉은 오늘 것만
 Stk.krBars = async function (sym, iv, bars) {
